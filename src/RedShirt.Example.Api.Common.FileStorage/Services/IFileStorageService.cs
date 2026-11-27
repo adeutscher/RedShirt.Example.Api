@@ -43,7 +43,59 @@ public interface IFileStorageService
     /// </param>
     Task<FileStorageUploadResult> UploadAsync(string bucketName, string objectKey, Stream content,
         long? contentLength = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Returns a time-limited URL that takes the whole object by <c>PUT</c> straight from the client, without the
+    ///     bytes passing through the API. Most object stores can sign such a URL (S3 and MinIO presigned URLs, Azure Blob
+    ///     Storage SAS, Google Cloud Storage signed URLs).
+    /// </summary>
+    Task<string> GetPresignedUploadUrlAsync(string bucketName, string objectKey, TimeSpan validity,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The object's size in bytes, or null when there is no object at <paramref name="objectKey" />.
+    /// </summary>
+    Task<long?> GetObjectSizeAsync(string bucketName, string objectKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Starts an upload that the client sends in numbered parts, and returns the store's id for it. The id stays with
+    ///     the API: clients only ever see the part URLs.
+    /// </summary>
+    Task<string> StartMultipartUploadAsync(string bucketName, string objectKey,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Returns a time-limited URL that takes one part of a multipart upload by <c>PUT</c>.
+    /// </summary>
+    /// <param name="partNumber">The part's number, counted from 1.</param>
+    Task<string> GetPresignedPartUploadUrlAsync(string bucketName, string objectKey, string multipartUploadId,
+        int partNumber, TimeSpan validity, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The parts the store holds for a multipart upload, or null when the store no longer knows the upload (it was
+    ///     completed or aborted).
+    /// </summary>
+    Task<IReadOnlyList<FileStoragePart>?> ListPartsAsync(string bucketName, string objectKey,
+        string multipartUploadId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Joins the given parts, in part number order, into one object at <paramref name="objectKey" />.
+    /// </summary>
+    Task CompleteMultipartUploadAsync(string bucketName, string objectKey, string multipartUploadId,
+        IReadOnlyList<FileStoragePart> parts, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Aborts a multipart upload and removes the parts the store holds for it. Safe to repeat.
+    /// </summary>
+    Task AbortMultipartUploadAsync(string bucketName, string objectKey, string multipartUploadId,
+        CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+///     One part a store holds for a multipart upload. <see cref="ETag" /> is the store's tag for the part, needed to
+///     complete the upload.
+/// </summary>
+public sealed record FileStoragePart(int PartNumber, long SizeBytes, string ETag);
 
 public sealed class FileStorageUploadResult
 {

@@ -88,7 +88,7 @@ public class S3FileStorageServiceTests
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CopyObjectResponse());
 
-        using var service = new S3FileStorageService(s3.Object);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
         await service.CopyAsync("source", "source-key", "destination", "destination-key",
             TestContext.Current.CancellationToken);
 
@@ -103,7 +103,7 @@ public class S3FileStorageServiceTests
         s3.Setup(x => x.GetObjectAsync("bucket", "key", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new GetObjectResponse {ResponseStream = new MemoryStream(payload)});
 
-        using var service = new S3FileStorageService(s3.Object);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
         await using var stream = await service.OpenReadAsync("bucket", "key", TestContext.Current.CancellationToken);
         using var reader = new StreamReader(stream);
 
@@ -117,7 +117,7 @@ public class S3FileStorageServiceTests
         await using var source = new AsyncOnlyReadStream(payload, 5);
         var (s3, capturedBody) = CreateCapturingS3Mock(payload.LongLength);
 
-        using var service = new S3FileStorageService(s3.Object);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
         var result = await service.UploadAsync(
             "unverified-uploads",
             "upload-id/user-id",
@@ -151,7 +151,7 @@ public class S3FileStorageServiceTests
         await using var source = new AsyncOnlyReadStream(payload, 256);
         var (s3, capturedBody) = CreateCapturingS3Mock(payload.LongLength);
 
-        using var service = new S3FileStorageService(s3.Object);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
         var result = await service.UploadAsync(
             "unverified-uploads",
             "large-object",
@@ -170,7 +170,7 @@ public class S3FileStorageServiceTests
         await using var source = new AsyncOnlyReadStream(payload);
         var (s3, _) = CreateCapturingS3Mock(payload.LongLength);
 
-        using var service = new S3FileStorageService(s3.Object);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
 
         var exception = await Assert.ThrowsAsync<ArgumentException>(() =>
             service.UploadAsync("bucket", "key", source, null,
@@ -191,7 +191,7 @@ public class S3FileStorageServiceTests
         await using var source = new AsyncOnlyReadStream(payload);
         var (s3, _) = CreateCapturingS3Mock(payload.LongLength + 10);
 
-        using var service = new S3FileStorageService(s3.Object);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
 
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             service.UploadAsync("bucket", "key", source, payload.LongLength + 10,

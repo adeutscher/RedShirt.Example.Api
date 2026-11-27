@@ -3,6 +3,7 @@ using RedShirt.Example.Api.BackgroundJobs.Core.Models;
 using RedShirt.Example.Api.BackgroundJobs.Logic.Handlers.ValidateUpload;
 using RedShirt.Example.Api.BackgroundJobs.Logic.Services;
 using RedShirt.Example.Api.BackgroundJobs.Submission.Core.Models;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace RedShirt.Example.Api.BackgroundJobs.Logic.UnitTests.Tests.Handlers.ValidateUpload;
@@ -47,6 +48,30 @@ public class ValidateUploadJobHandlerTests
         Assert.Equal(JobResult.Success, response.Result);
         service.Verify(x => x.SubmitVerdictAsync(UploadId, expectedApproval, It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task HandleAsync_ChecksContentAgainstDeclaredChecksum(bool declareMatchingChecksum,
+        bool expectedApproval)
+    {
+        // A long document, so the inspector finds the word early and the rest is only hashed.
+        var content = "A potato document." + new string('x', 100_000);
+        var actualChecksum = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+        var service = CreateService(true, content);
+        service.Setup(x => x.GetDeclaredSha256ChecksumAsync(UploadId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(declareMatchingChecksum ? actualChecksum.ToUpperInvariant() : new string('0', 64));
+
+        var response = await CreateHandler(service).HandleAsync(CreateJob(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(JobResult.Success, response.Result);
+        service.Verify(x => x.SubmitVerdictAsync(UploadId, expectedApproval, It.IsAny<CancellationToken>()),
+            Times.Once);
+        if (!expectedApproval)
+        {
+            Assert.Contains(actualChecksum, Assert.IsType<JobLogicRunnerResponse>(response).Detail);
+        }
     }
 
     [Fact]

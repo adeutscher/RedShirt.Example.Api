@@ -10,6 +10,8 @@ namespace RedShirt.Example.Api.Core.UnitTests.Tests.UseCases.Upload.Commands.Cre
 
 public class CreateUploadCommandHandlerTests
 {
+    private const string Checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
     [Fact]
     public async Task Handle_ValidatesCommand_AndCreatesUpload()
     {
@@ -25,28 +27,38 @@ public class CreateUploadCommandHandlerTests
             IsValidated = false,
             IsRejected = false
         };
+        var started = new UploadStartModel
+        {
+            Upload = summary,
+            IsMultipart = false,
+            PartSizeBytes = 1024,
+            PartCount = 1,
+            Parts = []
+        };
         UploadServiceCreateRequest? capturedRequest = null;
         var uploadService = new Mock<IUploadService>();
         uploadService
             .Setup(x => x.CreateAsync(It.IsAny<UploadServiceCreateRequest>(), It.IsAny<CancellationToken>()))
             .Callback<UploadServiceCreateRequest, CancellationToken>((request, _) => capturedRequest = request)
-            .ReturnsAsync(summary);
+            .ReturnsAsync(started);
         var validator = new Mock<ICoreRequestValidator>();
         var handler = new CreateUploadCommandHandler(uploadService.Object, validator.Object);
         var command = new CreateUploadCommand(
             "document.txt",
+            1024,
+            Checksum,
             "user-id",
             "user",
             "203.0.113.10",
-            Stream.Null,
-            1024,
             "idem-key");
 
         var result = await handler.Handle(command, TestContext.Current.CancellationToken);
 
-        Assert.Same(summary, result);
+        Assert.Same(started, result);
         Assert.NotNull(capturedRequest);
         Assert.Equal("document.txt", capturedRequest!.FileName);
+        Assert.Equal(1024, capturedRequest.FileSizeBytes);
+        Assert.Equal(Checksum, capturedRequest.Sha256Checksum);
         validator.Verify(x => x.ValidateAsync(command, TestContext.Current.CancellationToken), Times.Once);
         uploadService.Verify(
             x => x.CreateAsync(It.IsAny<UploadServiceCreateRequest>(), TestContext.Current.CancellationToken),

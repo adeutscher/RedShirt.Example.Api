@@ -45,6 +45,7 @@ appsettings.*.local.json
 
 # Local Docker persistence
 test/local/data/mariadb-data/
+test/local/data/ministack-data/
 
 # Python
 __pycache__/

@@ -28,6 +28,12 @@ internal sealed class UploadAggregate
         UploaderIpAddress = uploadEvent.UploaderIpAddress;
         FileName = uploadEvent.FileName;
         IdempotencyKey = uploadEvent.IdempotencyKey;
+        DeclaredFileSizeBytes = uploadEvent.DeclaredFileSizeBytes;
+        DeclaredSha256Checksum = uploadEvent.DeclaredSha256Checksum;
+        PendingStorageObjectKey = uploadEvent.StorageObjectKey;
+        MultipartUploadId = uploadEvent.MultipartUploadId;
+        PartSizeBytes = uploadEvent.PartSizeBytes;
+        PartCount = uploadEvent.PartCount;
         DateCreatedUtc = eventDateUtc;
         DateUpdatedUtc = eventDateUtc;
         State = UploadState.Uploading;
@@ -114,6 +120,40 @@ internal sealed class UploadAggregate
     public string? Sha256Checksum { get; private set; }
     public long? FileSizeBytes { get; private set; }
     public string IdempotencyKey { get; private set; } = string.Empty;
+
+    /*
+     * Presigned upload details from the Created event. Null for uploads streamed through the API before presigned
+     * uploads, and for any upload without them, which therefore cannot be completed by a client.
+     */
+    public long? DeclaredFileSizeBytes { get; private set; }
+    public string? DeclaredSha256Checksum { get; private set; }
+
+    /// <summary>
+    ///     Where the client sends the file. <see cref="StorageObjectKey" /> takes this value once the upload completes.
+    /// </summary>
+    public string? PendingStorageObjectKey { get; private set; }
+
+    public string? MultipartUploadId { get; private set; }
+    public long? PartSizeBytes { get; private set; }
+    public int? PartCount { get; private set; }
+
+    public bool CanBeCompletedByClient => State == UploadState.Uploading
+                                          && !string.IsNullOrWhiteSpace(PendingStorageObjectKey)
+                                          && DeclaredFileSizeBytes is > 0
+                                          && PartSizeBytes is > 0
+                                          && PartCount is > 0;
+
+    /// <summary>The expected size of part <paramref name="partNumber" />, counted from 1.</summary>
+    public long ExpectedPartSizeBytes(int partNumber)
+    {
+        var offset = PartOffsetBytes(partNumber);
+        return Math.Min(PartSizeBytes!.Value, DeclaredFileSizeBytes!.Value - offset);
+    }
+
+    public long PartOffsetBytes(int partNumber)
+    {
+        return (partNumber - 1) * PartSizeBytes!.Value;
+    }
 
     public static UploadAggregate FromEvents(IEnumerable<UploadEventEntity> events)
     {

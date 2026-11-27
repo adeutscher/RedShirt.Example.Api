@@ -57,6 +57,6 @@ internal static class MinistackTestEnvironment
             return null;
         }
 
-        return (client, new S3FileStorageService(client));
+        return (client, new S3FileStorageService(client, new S3PresigningClient(client)));
     }
 }

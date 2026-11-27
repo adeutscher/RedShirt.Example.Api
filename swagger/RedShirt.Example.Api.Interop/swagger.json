@@ -2331,17 +2331,9 @@
         "tags": [
           "Upload"
         ],
+        "summary": "Starts an upload from the file's name, size, and SHA-256 checksum, and returns presigned URLs that take the\nfile straight to storage, in parts when it is large. Send each part with a plain PUT, then complete the\nupload with POST /uploads/{id}/completions.",
         "operationId": "Upload_Post",
         "parameters": [
-          {
-            "name": "X-File-Name",
-            "x-originalName": "fileName",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            },
-            "x-position": 1
-          },
           {
             "name": "Idempotency-Key",
             "x-originalName": "idempotencyKey",
@@ -2352,13 +2344,25 @@
             "x-position": 2
           }
         ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadCreateRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 1
+        },
         "responses": {
           "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UploadSummaryModel"
+                  "$ref": "#/components/schemas/UploadStartModel"
                 }
               }
             }
@@ -2374,6 +2378,16 @@
             }
           },
           "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
             "description": "",
             "content": {
               "application/json": {
@@ -2561,6 +2575,147 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/UploadSearchResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/uploads/{id}/upload-links": {
+      "post": {
+        "tags": [
+          "Upload"
+        ],
+        "summary": "Signs fresh presigned URLs for an upload's parts, for a client whose URLs expired before it finished sending.",
+        "operationId": "Upload_CreateUploadLinks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "requestBody": {
+          "x-name": "request",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadLinksRequest"
+              }
+            }
+          },
+          "required": true,
+          "x-position": 2
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UploadPartLinkModel"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          }
+        ]
+      }
+    },
+    "/uploads/{id}/completions": {
+      "post": {
+        "tags": [
+          "Upload"
+        ],
+        "summary": "Completes an upload once every part has been sent. The upload moves on to validation.",
+        "operationId": "Upload_Complete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "guid"
+            },
+            "x-position": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadSummaryModel"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3490,6 +3645,110 @@
           "storageObjectKey": {
             "type": "string",
             "nullable": true
+          }
+        }
+      },
+      "UploadStartModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "upload",
+          "isMultipart",
+          "partSizeBytes",
+          "partCount",
+          "parts"
+        ],
+        "properties": {
+          "upload": {
+            "$ref": "#/components/schemas/UploadSummaryModel"
+          },
+          "isMultipart": {
+            "type": "boolean"
+          },
+          "partSizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "partCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UploadPartLinkModel"
+            }
+          }
+        }
+      },
+      "UploadPartLinkModel": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "partNumber",
+          "offsetBytes",
+          "sizeBytes",
+          "uploadUrl",
+          "expiresAtUtc"
+        ],
+        "properties": {
+          "partNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "offsetBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploadUrl": {
+            "type": "string"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "UploadCreateRequest": {
+        "type": "object",
+        "description": "Starts an upload. The file itself goes straight to storage through the presigned URLs in the response.\n            ",
+        "additionalProperties": false,
+        "required": [
+          "fileName",
+          "fileSizeBytes",
+          "sha256Checksum"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "fileSizeBytes": {
+            "type": "integer",
+            "description": "The file's exact size in bytes. Storage must hold exactly this many bytes at completion.",
+            "format": "int64"
+          },
+          "sha256Checksum": {
+            "type": "string",
+            "description": "The file's SHA-256 checksum in hex. The validation job rejects a file that does not match it."
+          }
+        }
+      },
+      "UploadLinksRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "partNumbers": {
+            "type": "array",
+            "description": "The parts to sign, counted from 1. Empty or left out signs every part.",
+            "nullable": true,
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         }
       },

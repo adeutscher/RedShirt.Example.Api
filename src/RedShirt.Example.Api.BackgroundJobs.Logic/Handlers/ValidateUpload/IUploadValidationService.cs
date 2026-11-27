@@ -13,6 +13,11 @@ public interface IUploadValidationService
     Task<bool> IsAwaitingValidationAsync(Guid uploadId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     The SHA-256 checksum the uploader declared, in hex, or null when there is none to check against.
+    /// </summary>
+    Task<string?> GetDeclaredSha256ChecksumAsync(Guid uploadId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     Opens the uploaded file's content for reading. The caller disposes the stream.
     /// </summary>
     Task<Stream> OpenContentAsync(Guid uploadId, CancellationToken cancellationToken = default);

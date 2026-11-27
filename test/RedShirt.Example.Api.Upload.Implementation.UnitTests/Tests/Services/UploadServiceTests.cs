@@ -1,3 +1,4 @@
+using RedShirt.Example.Api.Common.Distributed.Services.Abstractions;
 using Microsoft.Extensions.Options;
 using RedShirt.Example.Api.Common.Exceptions.Responses;
 using RedShirt.Example.Api.Common.FileStorage.Services;
@@ -25,6 +26,7 @@ public class UploadServiceTests
             repository.Object,
             (fileStorage ?? new Mock<IFileStorageService>()).Object,
             (eventBroadcaster ?? new Mock<IUploadEventBroadcaster>()).Object,
+            new Mock<IAbstractedLockService>().Object,
             Options.Create(options ?? new UploadOptions
             {
                 BucketUnverifiedItems = "unverified-uploads",
@@ -40,8 +42,8 @@ public class UploadServiceTests
             UploadedByUserId = "user-id",
             UploadedByUsername = "user",
             UploaderIpAddress = "203.0.113.10",
-            Content = Stream.Null,
-            ContentLength = contentLength,
+            FileSizeBytes = contentLength,
+            Sha256Checksum = UploadAggregateTestSupport.Checksum,
             IdempotencyKey = "idem-key"
         };
     }
@@ -81,12 +83,7 @@ public class UploadServiceTests
                 It.IsAny<CancellationToken>()),
             Times.Never);
         fileStorage.Verify(
-            x => x.UploadAsync(
-                It.IsAny<string>(),
-                It.IsAny<string>(),
-                It.IsAny<Stream>(),
-                It.IsAny<long?>(),
-                It.IsAny<CancellationToken>()),
+            x => x.StartMultipartUploadAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 

@@ -7,16 +7,44 @@ public class CreateUploadCommandValidatorTests
 {
     private readonly CreateUploadCommandValidator _validator = new();
 
-    private static CreateUploadCommand CreateCommand(string fileName)
+    private const string Checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    private static CreateUploadCommand CreateCommand(string fileName, long fileSizeBytes = 1024,
+        string sha256Checksum = Checksum)
     {
         return new CreateUploadCommand(
             fileName,
+            fileSizeBytes,
+            sha256Checksum,
             "user-id",
             "user",
             "203.0.113.10",
-            Stream.Null,
-            1024,
             "idem-key");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task Validate_Fails_ForNonPositiveFileSize(long fileSizeBytes)
+    {
+        var result = await _validator.ValidateAsync(
+            CreateCommand("document.txt", fileSizeBytes),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsValid);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc123")]
+    [InlineData("zz23456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")]
+    public async Task Validate_Fails_ForMissingOrMalformedChecksum(string sha256Checksum)
+    {
+        var result = await _validator.ValidateAsync(
+            CreateCommand("document.txt", sha256Checksum: sha256Checksum),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(result.IsValid);
     }
 
     [Theory]

@@ -8,6 +8,14 @@ services:
       - "127.0.0.1:8883:8883"
     environment:
       MINISTACK_HOST: ministack
+      # S3 objects (uploads) and service state survive a restart, in ./data/ministack-data beside the MariaDB data.
+      # Delete that folder for a full reset. ministack-init is safe to re-run over persisted state.
+      PERSIST_STATE: "1"
+      STATE_DIR: /var/lib/ministack/state
+      S3_PERSIST: "1"
+      S3_DATA_DIR: /var/lib/ministack/s3
+    volumes:
+      - ./data/ministack-data:/var/lib/ministack
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4566/_ministack/health')"]
       interval: 10s
@@ -140,6 +148,8 @@ services:
       # AWS Settings
       ##
       AWS_SERVICE_URL: http://ministack:4566
+      # Presigned upload and download URLs are signed for this host, which clients outside the Compose network reach.
+      AWS_S3_PUBLIC_URL: "${AWS_S3_PUBLIC_URL-http://localhost:4566}"
       AWS_ACCESS_KEY_ID: foo
       AWS_SECRET_ACCESS_KEY: bar
       AWS_REGION: us-east-1
@@ -215,12 +225,17 @@ services:
       CONNECTORS__BAR__TOKEN_REFRESH_COOLDOWN_SECONDS: "${CONNECTORS__BAR__TOKEN_REFRESH_COOLDOWN_SECONDS-30}"
       CONNECTORS__BAR__RETRY_COUNT: "${CONNECTORS__BAR__RETRY_COUNT-3}"
       CONNECTORS__BAR__FALLBACK_JWT_EXPIRY_TIME_MINUTES: "${CONNECTORS__BAR__FALLBACK_JWT_EXPIRY_TIME_MINUTES-30}"
-      # Uploads (S3 blob storage + event-sourced metadata)
+      # Uploads (presigned S3 uploads + event-sourced metadata)
       ##
       UPLOADS__BUCKET_UNVERIFIED_ITEMS: "${UPLOADS__BUCKET_UNVERIFIED_ITEMS-unverified-uploads}"
       UPLOADS__BUCKET_VERIFIED_ITEMS: "${UPLOADS__BUCKET_VERIFIED_ITEMS-verified-uploads}"
       UPLOADS__MAX_UPLOAD_SIZE_BYTES: "${UPLOADS__MAX_UPLOAD_SIZE_BYTES-}"
       UPLOADS__PRESIGNED_URL_LIFETIME_MINUTES: "${UPLOADS__PRESIGNED_URL_LIFETIME_MINUTES-15}"
+      UPLOADS__UPLOAD_URL_LIFETIME_MINUTES: "${UPLOADS__UPLOAD_URL_LIFETIME_MINUTES-15}"
+      # Files above the threshold go in parts of the part size. Lower both (the part size to 5242880 at least) to try
+      # multipart uploads with small files.
+      UPLOADS__MULTIPART_THRESHOLD_BYTES: "${UPLOADS__MULTIPART_THRESHOLD_BYTES-100000000}"
+      UPLOADS__MULTIPART_PART_SIZE_BYTES: "${UPLOADS__MULTIPART_PART_SIZE_BYTES-50000000}"
       # Background jobs (in-API runner over the BackgroundJob table)
       ##
       BACKGROUND_JOBS__RUNNER_ENABLED: "${BACKGROUND_JOBS__RUNNER_ENABLED-true}"

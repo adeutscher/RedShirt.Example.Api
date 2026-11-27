@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using RedShirt.Example.Api.Common.Distributed.Services.Abstractions;
 using RedShirt.Example.Api.Common.Exceptions.Responses;
 using RedShirt.Example.Api.Common.FileStorage.Services;
 using RedShirt.Example.Api.Upload.Core.Configuration;
@@ -17,6 +18,7 @@ internal sealed class UploadService(
     IUploadRepository repository,
     IFileStorageService fileStorageService,
     IUploadEventBroadcaster eventBroadcaster,
+    IAbstractedLockService lockService,
     IOptions<UploadOptions> uploadOptions) : IUploadService
 {
     private static string BuildObjectKey(Guid uploadId, string uploadedByUserId)
@@ -48,7 +50,7 @@ internal sealed class UploadService(
             : options.BucketUnverifiedItems;
     }
 
-    public async Task<UploadSummaryModel> CreateAsync(UploadServiceCreateRequest request,
+    public async Task<UploadStartModel> CreateAsync(UploadServiceCreateRequest request,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.FileName))
@@ -71,17 +73,24 @@ internal sealed class UploadService(
             throw new BadRequestException("Idempotency key cannot be empty.");
         }
 
-        if (request.ContentLength is null or <= 0)
+        if (request.FileSizeBytes <= 0)
         {
-            throw new BadRequestException("Content-Length header is required.");
+            throw new BadRequestException("File size must be more than 0 bytes.");
+        }
+
+        if (!Sha256ChecksumMethods.IsValid(request.Sha256Checksum))
+        {
+            throw new BadRequestException(Sha256ChecksumMethods.InvalidMessage);
         }
 
         var options = uploadOptions.Value;
-        if (options.MaxUploadSizeBytes is > 0 && request.ContentLength > options.MaxUploadSizeBytes)
+        if (options.MaxUploadSizeBytes is > 0 && request.FileSizeBytes > options.MaxUploadSizeBytes)
         {
             throw new RequestTooLargeException(
                 $"Upload exceeds the maximum allowed size of {options.MaxUploadSizeBytes.Value} bytes.");
         }
+
+        var (isMultipart, partSize, partCount) = PlanParts(request.FileSizeBytes, options);
 
         if (await repository.ExistsByIdempotencyKeyAsync(request.IdempotencyKey, cancellationToken))
         {
@@ -89,6 +98,12 @@ internal sealed class UploadService(
         }
 
         var uploadId = Guid.NewGuid();
+        var objectKey = BuildObjectKey(uploadId, request.UploadedByUserId);
+        var multipartUploadId = isMultipart
+            ? await fileStorageService.StartMultipartUploadAsync(options.BucketUnverifiedItems, objectKey,
+                cancellationToken)
+            : null;
+
         var createdEvent = new UploadCreatedEvent
         {
             UploadId = uploadId,
@@ -96,29 +111,238 @@ internal sealed class UploadService(
             UploadedByUsername = request.UploadedByUsername,
             UploaderIpAddress = request.UploaderIpAddress,
             FileName = request.FileName,
-            IdempotencyKey = request.IdempotencyKey
-        };
-
-        var uploadingSummary = await repository.AppendEventAsync(uploadId, UploadEventType.Created, createdEvent,
-            cancellationToken);
-        await eventBroadcaster.BroadcastUploadCreatedAsync(createdEvent, uploadingSummary, cancellationToken);
-
-        var objectKey = BuildObjectKey(uploadId, request.UploadedByUserId);
-        var uploadResult = await fileStorageService.UploadAsync(options.BucketUnverifiedItems, objectKey,
-            request.Content, request.ContentLength, cancellationToken);
-
-        var completedEvent = new UploadCompletedEvent
-        {
-            UploadId = uploadId,
+            IdempotencyKey = request.IdempotencyKey,
+            DeclaredFileSizeBytes = request.FileSizeBytes,
+            DeclaredSha256Checksum = request.Sha256Checksum.ToLowerInvariant(),
             StorageObjectKey = objectKey,
-            Sha256Checksum = uploadResult.Sha256Checksum,
-            FileSizeBytes = request.ContentLength!.Value
+            MultipartUploadId = multipartUploadId,
+            PartSizeBytes = partSize,
+            PartCount = partCount
         };
 
-        var summary = await repository.AppendEventAsync(uploadId, UploadEventType.Completed, completedEvent,
-            cancellationToken);
-        await eventBroadcaster.BroadcastUploadCompletedAsync(completedEvent, summary, cancellationToken);
-        return summary;
+        UploadSummaryModel summary;
+        try
+        {
+            summary = await repository.AppendEventAsync(uploadId, UploadEventType.Created, createdEvent,
+                cancellationToken);
+        }
+        catch
+        {
+            if (multipartUploadId is not null)
+            {
+                // Nothing refers to the multipart upload yet, so it would only collect parts nobody can complete.
+                await fileStorageService.AbortMultipartUploadAsync(options.BucketUnverifiedItems, objectKey,
+                    multipartUploadId, CancellationToken.None);
+            }
+
+            throw;
+        }
+
+        await eventBroadcaster.BroadcastUploadCreatedAsync(createdEvent, summary, cancellationToken);
+
+        var aggregate = await repository.GetAggregateFromEventsAsync(uploadId, cancellationToken);
+        return new UploadStartModel
+        {
+            Upload = summary,
+            IsMultipart = isMultipart,
+            PartSizeBytes = partSize,
+            PartCount = partCount,
+            Parts = await SignPartsAsync(aggregate, Enumerable.Range(1, partCount).ToList(), cancellationToken)
+        };
+    }
+
+    /// <summary>
+    ///     Decides how a file of <paramref name="fileSizeBytes" /> is sent: in one <c>PUT</c> up to the threshold, and in
+    ///     parts above it.
+    /// </summary>
+    internal static (bool IsMultipart, long PartSizeBytes, int PartCount) PlanParts(long fileSizeBytes,
+        UploadOptions options)
+    {
+        var isMultipart = fileSizeBytes > options.MultipartThresholdBytes
+                          || fileSizeBytes > UploadOptions.MaxSingleUploadSizeBytes;
+        if (!isMultipart)
+        {
+            return (false, fileSizeBytes, 1);
+        }
+
+        var partSize = options.MultipartPartSizeBytes;
+        if (partSize is < UploadOptions.MinPartSizeBytes or > UploadOptions.MaxPartSizeBytes)
+        {
+            // A configuration mistake, not the client's.
+            throw new InvalidOperationException(
+                $"Multipart part size {partSize} is outside {UploadOptions.MinPartSizeBytes} to " +
+                $"{UploadOptions.MaxPartSizeBytes} bytes.");
+        }
+
+        var partCount = (fileSizeBytes + partSize - 1) / partSize;
+        if (partCount > UploadOptions.MaxParts)
+        {
+            throw new BadRequestException(
+                $"At parts of {partSize} bytes, the file would need {partCount} parts. " +
+                $"At most {UploadOptions.MaxParts} are allowed.");
+        }
+
+        return (true, partSize, (int) partCount);
+    }
+
+    private async Task<IReadOnlyList<UploadPartLinkModel>> SignPartsAsync(UploadAggregate aggregate,
+        IReadOnlyList<int> partNumbers, CancellationToken cancellationToken)
+    {
+        var options = uploadOptions.Value;
+        var validity = TimeSpan.FromMinutes(options.UploadUrlLifetimeMinutes);
+        var expiresAtUtc = DateTime.UtcNow.Add(validity);
+        var objectKey = aggregate.PendingStorageObjectKey!;
+        var links = new List<UploadPartLinkModel>(partNumbers.Count);
+        foreach (var partNumber in partNumbers)
+        {
+            var url = aggregate.MultipartUploadId is { } multipartUploadId
+                ? await fileStorageService.GetPresignedPartUploadUrlAsync(options.BucketUnverifiedItems, objectKey,
+                    multipartUploadId, partNumber, validity, cancellationToken)
+                : await fileStorageService.GetPresignedUploadUrlAsync(options.BucketUnverifiedItems, objectKey,
+                    validity, cancellationToken);
+            links.Add(new UploadPartLinkModel
+            {
+                PartNumber = partNumber,
+                OffsetBytes = aggregate.PartOffsetBytes(partNumber),
+                SizeBytes = aggregate.ExpectedPartSizeBytes(partNumber),
+                UploadUrl = url,
+                ExpiresAtUtc = expiresAtUtc
+            });
+        }
+
+        return links;
+    }
+
+    private async Task<UploadAggregate> GetClientUploadAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var aggregate = await repository.GetAggregateFromEventsAsync(id, cancellationToken);
+        if (aggregate.Id == Guid.Empty)
+        {
+            throw new ResourceNotFoundException();
+        }
+
+        if (aggregate.State != UploadState.Uploading)
+        {
+            throw new ConflictException($"Upload is {aggregate.State}, not waiting for its file.");
+        }
+
+        if (!aggregate.CanBeCompletedByClient)
+        {
+            // An upload streamed through the API before presigned uploads, left Uploading by a failed request.
+            throw new ConflictException("Upload was not started with presigned URLs, and cannot be completed.");
+        }
+
+        return aggregate;
+    }
+
+    public async Task<IReadOnlyList<UploadPartLinkModel>> GetUploadLinksAsync(
+        UploadServiceUploadLinksRequest request, CancellationToken cancellationToken = default)
+    {
+        var aggregate = await GetClientUploadAsync(request.UploadId, cancellationToken);
+        var partCount = aggregate.PartCount!.Value;
+        if (request.PartNumbers.Any(p => p < 1 || p > partCount))
+        {
+            throw new BadRequestException($"Parts are numbered 1 to {partCount}.");
+        }
+
+        var partNumbers = request.PartNumbers.Count == 0
+            ? Enumerable.Range(1, partCount).ToList()
+            : request.PartNumbers.Distinct().Order().ToList();
+        return await SignPartsAsync(aggregate, partNumbers, cancellationToken);
+    }
+
+    public async Task<UploadSummaryModel> CompleteAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        // Two completions at once would both find every part and both record the upload as completed.
+        var heldLock = await lockService.GetLockAsync($"upload-completion:{id:N}", cancellationToken);
+        if (!heldLock.IsAcquired)
+        {
+            throw new ConflictException("Upload is already being completed. Try again in a moment.");
+        }
+
+        try
+        {
+            var aggregate = await GetClientUploadAsync(id, cancellationToken);
+            var options = uploadOptions.Value;
+            var bucket = options.BucketUnverifiedItems;
+            var objectKey = aggregate.PendingStorageObjectKey!;
+            var declaredSize = aggregate.DeclaredFileSizeBytes!.Value;
+
+            var parts = aggregate.MultipartUploadId is { } multipartUploadId
+                ? await fileStorageService.ListPartsAsync(bucket, objectKey, multipartUploadId, cancellationToken)
+                : null;
+            if (parts is not null)
+            {
+                var partCount = aggregate.PartCount!.Value;
+                var wrongParts = Enumerable.Range(1, partCount)
+                    .Where(n => parts.FirstOrDefault(p => p.PartNumber == n)?.SizeBytes
+                                != aggregate.ExpectedPartSizeBytes(n))
+                    .ToList();
+                if (wrongParts.Count > 0)
+                {
+                    throw new ConflictException(
+                        $"Parts not yet uploaded at their expected size: {string.Join(", ", wrongParts)}.");
+                }
+
+                await fileStorageService.CompleteMultipartUploadAsync(bucket, objectKey, aggregate.MultipartUploadId!,
+                    parts.Where(p => p.PartNumber <= partCount).ToList(), cancellationToken);
+            }
+
+            /*
+             * Also reached for a multipart upload that storage no longer knows: a completion that joined the parts but
+             * failed before recording the event. The joined object is checked like a single PUT.
+             */
+            var storedSize = await fileStorageService.GetObjectSizeAsync(bucket, objectKey, cancellationToken);
+            if (storedSize is null)
+            {
+                throw new ConflictException("No file has been uploaded yet.");
+            }
+
+            if (storedSize != declaredSize)
+            {
+                throw new ConflictException(
+                    $"The uploaded file is {storedSize} bytes, but the upload declared {declaredSize} bytes.");
+            }
+
+            var completedEvent = new UploadCompletedEvent
+            {
+                UploadId = id,
+                StorageObjectKey = objectKey,
+                // Declared by the client, and checked against the content by the validation job.
+                Sha256Checksum = aggregate.DeclaredSha256Checksum!,
+                FileSizeBytes = declaredSize
+            };
+
+            var summary = await repository.AppendEventAsync(id, UploadEventType.Completed, completedEvent,
+                cancellationToken);
+            await eventBroadcaster.BroadcastUploadCompletedAsync(completedEvent, summary, cancellationToken);
+            return summary;
+        }
+        finally
+        {
+            await heldLock.UnlockAsync(CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    ///     Removes what storage holds for an upload that never completed: the open multipart upload, if any, and the
+    ///     object a single PUT may have left.
+    /// </summary>
+    private async Task RemoveIncompleteUploadAsync(UploadAggregate aggregate, CancellationToken cancellationToken)
+    {
+        if (aggregate.State != UploadState.Uploading || string.IsNullOrWhiteSpace(aggregate.PendingStorageObjectKey))
+        {
+            return;
+        }
+
+        var bucket = uploadOptions.Value.BucketUnverifiedItems;
+        if (aggregate.MultipartUploadId is { } multipartUploadId)
+        {
+            await fileStorageService.AbortMultipartUploadAsync(bucket, aggregate.PendingStorageObjectKey,
+                multipartUploadId, cancellationToken);
+        }
+
+        await fileStorageService.DeleteAsync(bucket, aggregate.PendingStorageObjectKey, cancellationToken);
     }
 
     public async Task<UploadSummaryModel> GetSummaryAsync(Guid id, CancellationToken cancellationToken = default)
@@ -285,6 +509,8 @@ internal sealed class UploadService(
             await fileStorageService.DeleteAsync(bucket, objectKey, cancellationToken);
         }
 
+        await RemoveIncompleteUploadAsync(aggregate, cancellationToken);
+
         var deletedEvent = new UploadDeletedEvent {UploadId = id};
         var summary = await repository.AppendEventAsync(id, UploadEventType.Deleted, deletedEvent,
             cancellationToken);
@@ -312,6 +538,8 @@ internal sealed class UploadService(
             await fileStorageService.DeleteAsync(options.BucketVerifiedItems, aggregate.VerifiedStorageObjectKey,
                 cancellationToken);
         }
+
+        await RemoveIncompleteUploadAsync(aggregate, cancellationToken);
 
         await repository.PurgeAsync(id, cancellationToken);
 

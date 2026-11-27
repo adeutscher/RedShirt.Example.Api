@@ -12,7 +12,25 @@ public interface IUploadService
     /// <returns>The object key in the verified bucket.</returns>
     Task<string> CopyToVerifiedStorageAsync(Guid id, CancellationToken cancellationToken = default);
 
-    Task<UploadSummaryModel> CreateAsync(UploadServiceCreateRequest request,
+    /// <summary>
+    ///     Completes an <see cref="Models.UploadState.Uploading" /> upload once the client has sent its file: checks that
+    ///     storage holds every part at its expected size, joins the parts, and records the upload as completed. Safe to
+    ///     retry after a failure.
+    /// </summary>
+    Task<UploadSummaryModel> CompleteAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Starts an upload from its declared file name, size, and checksum, and returns presigned URLs that take the
+    ///     file. Files above the configured threshold go in parts.
+    /// </summary>
+    Task<UploadStartModel> CreateAsync(UploadServiceCreateRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Signs fresh URLs for an <see cref="Models.UploadState.Uploading" /> upload's parts, for a client whose URLs
+    ///     expired before it finished sending.
+    /// </summary>
+    Task<IReadOnlyList<UploadPartLinkModel>> GetUploadLinksAsync(UploadServiceUploadLinksRequest request,
         CancellationToken cancellationToken = default);
 
     Task<UploadSummaryModel> DeleteAsync(Guid id, CancellationToken cancellationToken = default);

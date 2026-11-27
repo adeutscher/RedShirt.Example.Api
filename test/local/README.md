@@ -271,12 +271,37 @@ Scripts are executable; run them directly from the `test/local` directory (for e
 
 ### Upload a file
 
-Requires `upload:write` (admin or developer token by default):
+Requires `upload:write` (admin or developer token by default). Both scripts start the upload, `PUT` each part straight
+to MiniStack through its presigned URL (asking for a fresh URL when a part fails), and then complete it:
 
 ```bash
 export API_JWT_TOKEN="$(./scripts/get-bearer-token.py)"
 ./scripts/upload/upload-file.py path/to/document.txt
 ```
+
+The Bash version needs `curl`, `jq`, `sha256sum`, and GNU `dd`:
+
+```bash
+./scripts/upload/upload-file.sh path/to/document.txt
+```
+
+Pass `--no-complete` to either script to send the parts but leave the upload `Uploading`, for trying
+POST `/uploads/{id}/completions` (or POST `/uploads/{id}/upload-links`) by hand.
+
+Files above `UPLOADS__MULTIPART_THRESHOLD_BYTES` (100 MB by default) go in parts. To try a multipart upload with a small
+file, start the API with a lower threshold and the smallest part size storage allows:
+
+```bash
+UPLOADS__MULTIPART_THRESHOLD_BYTES=5242880 UPLOADS__MULTIPART_PART_SIZE_BYTES=5242880 docker compose up -d api
+head -c 12000000 /dev/urandom > /tmp/large.bin && echo potato >> /tmp/large.bin
+./scripts/upload/upload-file.sh /tmp/large.bin
+```
+
+Presigned URLs are signed for `AWS_S3_PUBLIC_URL` (`http://localhost:4566` in the Compose file), so they work from the
+host while the API runs inside the Compose network.
+
+MiniStack keeps its state, including uploaded files, in `data/ministack-data` beside the MariaDB data. Delete that
+folder for a fresh start.
 
 ### List in-flight uploads
 

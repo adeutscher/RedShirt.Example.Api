@@ -1,3 +1,4 @@
+using System.Net;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
@@ -6,7 +7,9 @@ using RedShirt.Example.Api.Common.FileStorage.Services;
 
 namespace RedShirt.Example.Api.Common.Aws.S3FileStorage.Services;
 
-internal sealed class S3FileStorageService(IAmazonS3 s3) : IFileStorageService, IDisposable
+/// <param name="s3">The client the service talks to.</param>
+/// <param name="presigner">The client that signs URLs for API clients. See <see cref="S3PresigningClient" />.</param>
+internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient presigner) : IFileStorageService, IDisposable
 {
     private readonly TransferUtility _transferUtility = new(s3);
 
@@ -106,7 +109,8 @@ internal sealed class S3FileStorageService(IAmazonS3 s3) : IFileStorageService, 
             BucketName = bucketName,
             Key = objectKey,
             Verb = HttpVerb.GET,
-            Expires = DateTime.UtcNow.Add(validity)
+            Expires = DateTime.UtcNow.Add(validity),
+            Protocol = SignedProtocol()
         };
 
         if (!string.IsNullOrWhiteSpace(downloadFileName))
@@ -119,6 +123,131 @@ internal sealed class S3FileStorageService(IAmazonS3 s3) : IFileStorageService, 
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        return await s3.GetPreSignedURLAsync(request);
+        return await presigner.Client.GetPreSignedURLAsync(request);
+    }
+
+    private Protocol SignedProtocol()
+    {
+        // The SDK signs https by default. A local store such as MiniStack answers plain http.
+        return presigner.Client.Config.ServiceURL?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true
+            ? Protocol.HTTP
+            : Protocol.HTTPS;
+    }
+
+    public async Task<string> GetPresignedUploadUrlAsync(string bucketName, string objectKey, TimeSpan validity,
+        CancellationToken cancellationToken = default)
+    {
+        var request = new GetPreSignedUrlRequest
+        {
+            BucketName = bucketName,
+            Key = objectKey,
+            Verb = HttpVerb.PUT,
+            Expires = DateTime.UtcNow.Add(validity),
+            Protocol = SignedProtocol()
+        };
+        cancellationToken.ThrowIfCancellationRequested();
+        return await presigner.Client.GetPreSignedURLAsync(request);
+    }
+
+    public async Task<long?> GetObjectSizeAsync(string bucketName, string objectKey,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var metadata = await s3.GetObjectMetadataAsync(bucketName, objectKey, cancellationToken)
+                .ConfigureAwait(false);
+            return metadata.ContentLength;
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+    }
+
+    public async Task<string> StartMultipartUploadAsync(string bucketName, string objectKey,
+        CancellationToken cancellationToken = default)
+    {
+        var response = await s3.InitiateMultipartUploadAsync(new InitiateMultipartUploadRequest
+        {
+            BucketName = bucketName,
+            Key = objectKey
+        }, cancellationToken).ConfigureAwait(false);
+        return response.UploadId;
+    }
+
+    public async Task<string> GetPresignedPartUploadUrlAsync(string bucketName, string objectKey,
+        string multipartUploadId, int partNumber, TimeSpan validity, CancellationToken cancellationToken = default)
+    {
+        var request = new GetPreSignedUrlRequest
+        {
+            BucketName = bucketName,
+            Key = objectKey,
+            Verb = HttpVerb.PUT,
+            Expires = DateTime.UtcNow.Add(validity),
+            Protocol = SignedProtocol(),
+            UploadId = multipartUploadId,
+            PartNumber = partNumber
+        };
+        cancellationToken.ThrowIfCancellationRequested();
+        return await presigner.Client.GetPreSignedURLAsync(request);
+    }
+
+    public async Task<IReadOnlyList<FileStoragePart>?> ListPartsAsync(string bucketName, string objectKey,
+        string multipartUploadId, CancellationToken cancellationToken = default)
+    {
+        var parts = new List<FileStoragePart>();
+        string? marker = null;
+        try
+        {
+            while (true)
+            {
+                var response = await s3.ListPartsAsync(new ListPartsRequest
+                {
+                    BucketName = bucketName,
+                    Key = objectKey,
+                    UploadId = multipartUploadId,
+                    PartNumberMarker = marker
+                }, cancellationToken).ConfigureAwait(false);
+                parts.AddRange((response.Parts ?? [])
+                    .Select(p => new FileStoragePart(p.PartNumber ?? 0, p.Size ?? 0, p.ETag)));
+                if (response.IsTruncated != true || response.NextPartNumberMarker is null)
+                {
+                    return parts;
+                }
+
+                marker = response.NextPartNumberMarker.ToString();
+            }
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // NoSuchUpload: the upload was already completed or aborted.
+            return null;
+        }
+    }
+
+    public Task CompleteMultipartUploadAsync(string bucketName, string objectKey, string multipartUploadId,
+        IReadOnlyList<FileStoragePart> parts, CancellationToken cancellationToken = default)
+    {
+        return s3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest
+        {
+            BucketName = bucketName,
+            Key = objectKey,
+            UploadId = multipartUploadId,
+            PartETags = parts.OrderBy(p => p.PartNumber).Select(p => new PartETag(p.PartNumber, p.ETag)).ToList()
+        }, cancellationToken);
+    }
+
+    public async Task AbortMultipartUploadAsync(string bucketName, string objectKey, string multipartUploadId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await s3.AbortMultipartUploadAsync(bucketName, objectKey, multipartUploadId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (AmazonS3Exception ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Already completed or aborted.
+        }
     }
 }

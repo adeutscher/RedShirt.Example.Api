@@ -6,7 +6,9 @@ using RedShirt.Example.Api.Authorization.Constants;
 using RedShirt.Example.Api.Authorization.Extensions;
 using RedShirt.Example.Api.Authorization.ResourceScoping.Upload;
 using RedShirt.Example.Api.Constants;
+using RedShirt.Example.Api.Core.UseCases.Upload.Commands.Complete;
 using RedShirt.Example.Api.Core.UseCases.Upload.Commands.Create;
+using RedShirt.Example.Api.Core.UseCases.Upload.Commands.CreateLinks;
 using RedShirt.Example.Api.Core.UseCases.Upload.Commands.Delete;
 using RedShirt.Example.Api.Core.UseCases.Upload.Commands.SubmitMoveReport;
 using RedShirt.Example.Api.Core.UseCases.Upload.Commands.SubmitVerdict;
@@ -157,15 +159,21 @@ public class UploadController : ControllerBase
         return Ok(model);
     }
 
+    /// <summary>
+    ///     Starts an upload from the file's name, size, and SHA-256 checksum, and returns presigned URLs that take the
+    ///     file straight to storage, in parts when it is large. Send each part with a plain <c>PUT</c>, then complete the
+    ///     upload with POST <c>/uploads/{id}/completions</c>.
+    /// </summary>
     [HttpPost]
     [EnableRateLimiting(RateLimitingConstants.PolicyHeaderUploads)]
     [AuthorizeUploadWrite]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UploadSummaryModel))]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UploadStartModel))]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
+    [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
     public async Task<IActionResult> Post(
-        [FromHeader(Name = "X-File-Name")]
-        string fileName,
+        [FromBody]
+        UploadCreateRequest request,
         [FromHeader(Name = EndpointConstants.IdempotencyKeyHeader)]
         string idempotencyKey,
         [FromServices]
@@ -174,14 +182,69 @@ public class UploadController : ControllerBase
     {
         var model = await createUploadCommandHandler.Handle(
             new CreateUploadCommand(
-                fileName,
+                request.FileName,
+                request.FileSizeBytes,
+                request.Sha256Checksum,
                 User.TryGetUserId(out var uploadedByUserId) ? uploadedByUserId : CallerConstants.Anonymous,
                 User.Identity?.Name ?? CallerConstants.Anonymous,
                 HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                Request.Body,
-                Request.ContentLength,
                 string.IsNullOrWhiteSpace(idempotencyKey) ? Guid.NewGuid().ToString() : idempotencyKey),
             cancellationToken);
+        return Ok(model);
+    }
+
+    /// <summary>
+    ///     Signs fresh presigned URLs for an upload's parts, for a client whose URLs expired before it finished sending.
+    /// </summary>
+    [HttpPost("{id:guid}/upload-links")]
+    [AuthorizeUploadWrite]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IReadOnlyList<UploadPartLinkModel>))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateUploadLinks(
+        [FromRoute]
+        Guid id,
+        [FromBody]
+        UploadLinksRequest request,
+        [FromServices]
+        IGetUploadSummaryQueryHandler getUploadSummaryQueryHandler,
+        [FromServices]
+        IUploadScopedResourceEnforcer uploadScopedResourceEnforcer,
+        [FromServices]
+        ICreateUploadLinksCommandHandler createUploadLinksCommandHandler,
+        CancellationToken cancellationToken)
+    {
+        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(id), cancellationToken);
+        await uploadScopedResourceEnforcer.EnsureCanAccessAsync(User, summary.UploadedByUserId);
+        var model = await createUploadLinksCommandHandler.Handle(
+            new CreateUploadLinksCommand(id, request.PartNumbers ?? []),
+            cancellationToken);
+        return Ok(model);
+    }
+
+    /// <summary>
+    ///     Completes an upload once every part has been sent. The upload moves on to validation.
+    /// </summary>
+    [HttpPost("{id:guid}/completions")]
+    [AuthorizeUploadWrite]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UploadSummaryModel))]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Complete(
+        [FromRoute]
+        Guid id,
+        [FromServices]
+        IGetUploadSummaryQueryHandler getUploadSummaryQueryHandler,
+        [FromServices]
+        IUploadScopedResourceEnforcer uploadScopedResourceEnforcer,
+        [FromServices]
+        ICompleteUploadCommandHandler completeUploadCommandHandler,
+        CancellationToken cancellationToken)
+    {
+        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(id), cancellationToken);
+        await uploadScopedResourceEnforcer.EnsureCanAccessAsync(User, summary.UploadedByUserId);
+        var model = await completeUploadCommandHandler.Handle(new CompleteUploadCommand(id), cancellationToken);
         return Ok(model);
     }
 

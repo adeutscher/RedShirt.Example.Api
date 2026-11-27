@@ -7,9 +7,12 @@ using RedShirt.Example.Api.Authorization.Constants;
 using RedShirt.Example.Api.Authorization.ResourceScoping.Upload;
 using RedShirt.Example.Api.Common.Exceptions.Responses;
 using RedShirt.Example.Api.Controllers;
+using RedShirt.Example.Api.Core.UseCases.Upload.Commands.Complete;
+using RedShirt.Example.Api.Core.UseCases.Upload.Commands.CreateLinks;
 using RedShirt.Example.Api.Core.UseCases.Upload.Commands.Delete;
 using RedShirt.Example.Api.Core.UseCases.Upload.Queries.GetSummary;
 using RedShirt.Example.Api.Extensions;
+using RedShirt.Example.Api.Models.Upload;
 using RedShirt.Example.Api.Upload.Core.Models;
 using RedShirt.Example.Api.Upload.Core.Models.Responses;
 using System.Security.Claims;
@@ -202,5 +205,72 @@ public sealed class UploadControllerTests : IDisposable
 
         Assert.IsType<NoContentResult>(result);
         VerifyDeleted(Times.Once());
+    }
+
+    [Fact]
+    public async Task Complete_Developer_OtherUsersUpload_IsNotFound()
+    {
+        UploadOwnedBy(OtherUserId, UploadState.Uploading);
+        var completeHandler = new Mock<ICompleteUploadCommandHandler>();
+        var controller = await ControllerForRoles(BespokeAuthorizationRoles.Developer);
+
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => controller.Complete(UploadId,
+            _summaryHandler.Object, Enforcer, completeHandler.Object, TestContext.Current.CancellationToken));
+
+        completeHandler.Verify(
+            handler => handler.Handle(It.IsAny<CompleteUploadCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task Complete_Developer_OwnUpload_Completes()
+    {
+        UploadOwnedBy(CallerUserId, UploadState.Uploading);
+        var completeHandler = new Mock<ICompleteUploadCommandHandler>();
+        var controller = await ControllerForRoles(BespokeAuthorizationRoles.Developer);
+
+        var result = await controller.Complete(UploadId, _summaryHandler.Object, Enforcer, completeHandler.Object,
+            TestContext.Current.CancellationToken);
+
+        Assert.IsType<OkObjectResult>(result);
+        completeHandler.Verify(
+            handler => handler.Handle(It.Is<CompleteUploadCommand>(command => command.UploadId == UploadId),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task CreateUploadLinks_Developer_OtherUsersUpload_IsNotFound()
+    {
+        UploadOwnedBy(OtherUserId, UploadState.Uploading);
+        var linksHandler = new Mock<ICreateUploadLinksCommandHandler>();
+        var controller = await ControllerForRoles(BespokeAuthorizationRoles.Developer);
+
+        await Assert.ThrowsAsync<ResourceNotFoundException>(() => controller.CreateUploadLinks(UploadId,
+            new UploadLinksRequest(), _summaryHandler.Object, Enforcer, linksHandler.Object,
+            TestContext.Current.CancellationToken));
+
+        linksHandler.Verify(
+            handler => handler.Handle(It.IsAny<CreateUploadLinksCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateUploadLinks_Developer_OwnUpload_DefaultsToEveryPart()
+    {
+        UploadOwnedBy(CallerUserId, UploadState.Uploading);
+        var linksHandler = new Mock<ICreateUploadLinksCommandHandler>();
+        var controller = await ControllerForRoles(BespokeAuthorizationRoles.Developer);
+
+        var result = await controller.CreateUploadLinks(UploadId, new UploadLinksRequest(), _summaryHandler.Object,
+            Enforcer, linksHandler.Object, TestContext.Current.CancellationToken);
+
+        Assert.IsType<OkObjectResult>(result);
+        linksHandler.Verify(
+            handler => handler.Handle(
+                It.Is<CreateUploadLinksCommand>(command => command.UploadId == UploadId
+                                                           && command.PartNumbers.Count == 0),
+                It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 }

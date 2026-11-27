@@ -36,15 +36,40 @@ internal sealed class ValidateUploadJobHandler(
             };
         }
 
-        bool approved;
+        /*
+         * The uploader declared the checksum when it started the upload, and sent the bytes straight to storage. The
+         * content is hashed while it is inspected, in the same pass, so a file that does not match its declared
+         * checksum is rejected along with one that fails inspection.
+         */
+        var declaredChecksum = await uploadValidationService.GetDeclaredSha256ChecksumAsync(parameters.UploadId,
+            cancellationToken);
+        bool contentIsValid;
+        string actualChecksum;
         await using (var content = await uploadValidationService.OpenContentAsync(parameters.UploadId,
                          cancellationToken))
+        await using (var hashingContent = new Sha256ReadThroughStream(content))
         {
-            approved = await UploadContentInspector.IsValidAsync(content, cancellationToken);
+            contentIsValid = await UploadContentInspector.IsValidAsync(hashingContent, cancellationToken);
+            actualChecksum = await hashingContent.DrainAndGetSha256HexAsync(cancellationToken);
         }
 
+        var checksumMatches = string.IsNullOrWhiteSpace(declaredChecksum)
+                              || string.Equals(declaredChecksum, actualChecksum, StringComparison.OrdinalIgnoreCase);
+        var approved = contentIsValid && checksumMatches;
+
         await uploadValidationService.SubmitVerdictAsync(parameters.UploadId, approved, cancellationToken);
-        logger.LogInformation("Upload {UploadId} validated: approved={Approved}", parameters.UploadId, approved);
+        logger.LogInformation(
+            "Upload {UploadId} validated: approved={Approved} checksumMatches={ChecksumMatches}",
+            parameters.UploadId, approved, checksumMatches);
+
+        if (!checksumMatches)
+        {
+            return new JobLogicRunnerResponse
+            {
+                Result = JobResult.Success,
+                Detail = $"Rejected: the content's SHA-256 is {actualChecksum}, not the declared {declaredChecksum}."
+            };
+        }
 
         return new JobLogicRunnerResponse
         {

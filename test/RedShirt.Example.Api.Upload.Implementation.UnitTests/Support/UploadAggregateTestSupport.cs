@@ -9,6 +9,8 @@ internal static class UploadAggregateTestSupport
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    internal const string Checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
     internal static (UploadEventType EventType, object Payload) Completed(
         Guid uploadId,
         string storageObjectKey,
@@ -37,6 +39,32 @@ internal static class UploadAggregateTestSupport
             UploaderIpAddress = "203.0.113.10",
             FileName = fileName,
             IdempotencyKey = "idem-key"
+        });
+    }
+
+    /// <summary>A Created event for a presigned upload, in one PUT or in parts.</summary>
+    internal static (UploadEventType EventType, object Payload) CreatedPresigned(
+        Guid uploadId,
+        string storageObjectKey,
+        long fileSizeBytes,
+        long partSizeBytes,
+        int partCount,
+        string? multipartUploadId = null)
+    {
+        return (UploadEventType.Created, new UploadCreatedEvent
+        {
+            UploadId = uploadId,
+            UploadedByUserId = "user-id",
+            UploadedByUsername = "user",
+            UploaderIpAddress = "203.0.113.10",
+            FileName = "file.txt",
+            IdempotencyKey = "idem-key",
+            DeclaredFileSizeBytes = fileSizeBytes,
+            DeclaredSha256Checksum = Checksum,
+            StorageObjectKey = storageObjectKey,
+            MultipartUploadId = multipartUploadId,
+            PartSizeBytes = partSizeBytes,
+            PartCount = partCount
         });
     }
 
