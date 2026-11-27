@@ -2,7 +2,7 @@ namespace RedShirt.Example.Api.Common.FileStorage.Services;
 
 /// <summary>
 ///     Platform-agnostic blob storage abstraction. The original design target was an S3-shaped API, but
-///     implementations may wrap Azure Blob Storage, Google Cloud Storage, MinIO, or similar services.
+///     implementations may wrap Azure Blob Storage, Google Cloud Storage, SeaweedFS, or similar services.
 /// </summary>
 public interface IFileStorageService
 {
@@ -19,7 +19,7 @@ public interface IFileStorageService
 
     /// <summary>
     ///     Returns a time-limited URL that allows direct download of the object without streaming through the API.
-    ///     Presigned URLs are supported by AWS S3, Azure Blob Storage, Google Cloud Storage, MinIO, and others.
+    ///     Presigned URLs are supported by AWS S3, Azure Blob Storage, Google Cloud Storage, SeaweedFS, and others.
     /// </summary>
     /// <param name="downloadFileName">
     ///     Optional file name suggested to the client via <c>Content-Disposition</c> on the presigned response.
@@ -46,7 +46,7 @@ public interface IFileStorageService
 
     /// <summary>
     ///     Returns a time-limited URL that takes the whole object by <c>PUT</c> straight from the client, without the
-    ///     bytes passing through the API. Most object stores can sign such a URL (S3 and MinIO presigned URLs, Azure Blob
+    ///     bytes passing through the API. Most object stores can sign such a URL (S3 and SeaweedFS presigned URLs, Azure Blob
     ///     Storage SAS, Google Cloud Storage signed URLs).
     /// </summary>
     Task<string> GetPresignedUploadUrlAsync(string bucketName, string objectKey, TimeSpan validity,

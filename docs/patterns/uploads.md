@@ -100,7 +100,7 @@ uploads, part URLs, part listings, completion, and abort. The same shape exists 
 
 | Provider             | Single upload URL      | Upload in parts                                   |
 | -------------------- | ---------------------- | ------------------------------------------------- |
-| AWS S3, MinIO        | Presigned `PUT`        | Multipart upload with presigned `UploadPart` URLs |
+| AWS S3, SeaweedFS    | Presigned `PUT`        | Multipart upload with presigned `UploadPart` URLs |
 | Azure Blob Storage   | SAS URL for `Put Blob` | SAS URLs for `Put Block`, then `Put Block List`   |
 | Google Cloud Storage | Signed URL             | XML API multipart upload with signed part URLs    |
 
@@ -121,11 +121,68 @@ This is a first pass. Known gaps:
   storage until something aborts it. An S3 lifecycle rule (`AbortIncompleteMultipartUpload`) on the unverified bucket
   covers storage, but the upload record stays `Uploading`. A cleanup job in the style of the background job cleanup
   could expire both.
-* **Copies above 5 GB**: the move to the verified bucket uses one `CopyObject` request, which S3 limits to 5 GB. Larger
-  files would need a multipart copy.
-* **Browsers**: a browser client sending parts to another origin needs a CORS rule on the bucket that allows `PUT` and
-  exposes `ETag`. The template's scripts do not need one.
+* **Copies above 5 GB**: the move to the verified bucket uses one `CopyObject` request, and S3 refuses a single copy
+  request for a source over 5 GB. Larger files need a multipart copy: start a multipart upload at the destination,
+  copy byte ranges of the source into it with `UploadPartCopy` (`CopyPartAsync` in the .NET SDK), then complete it.
+  The copy still happens inside storage, without the bytes passing through the worker. Check that the local store
+  supports `UploadPartCopy` before relying on it.
+* **Browsers**: a browser client sending parts straight to storage needs a CORS rule on the unverified bucket. See
+  [Browser Clients and CORS](#browser-clients-and-cors). The template's scripts do not need one.
 * **A .NET upload helper** for .NET clients is not part of this template.
+
+### Browser Clients and CORS
+
+A browser page on one origin (for example `https://app.example.com`) that sends parts to storage on another origin
+(the bucket's address) makes cross-origin requests. The browser first sends a preflight `OPTIONS` request, and only
+sends the `PUT` if storage answers with a matching CORS rule. Command-line clients such as the template's scripts skip
+all of this, which is why the local stack has no rule.
+
+The rule belongs on the **unverified bucket**, the one that takes uploads. It needs:
+
+* **Allowed origins**: the exact origins of the web front ends that upload. Avoid `*`: the presigned URL is the real
+  access control, but a wildcard lets any site use a URL that leaks.
+* **Allowed methods**: `PUT` for uploads. Add `GET` and `HEAD` if pages also fetch downloads with `fetch` or
+  `XMLHttpRequest`. A plain link or `window.location` to a download URL is a navigation, not a cross-origin request,
+  and needs no rule.
+* **Allowed headers**: the headers the page sets on the `PUT`, usually just `Content-Type`. A header that is not
+  allowed fails the preflight.
+* **Exposed headers**: none are needed. The API lists the stored parts itself at completion, so the page never has to
+  read the `ETag` that storage returns for each part. Expose `ETag` only if a client tracks parts itself.
+* **Max age**: how long the browser may cache the preflight answer, which saves an `OPTIONS` request per part.
+
+The verified bucket needs a rule only for downloads fetched by script, with `GET` and `HEAD` only.
+
+For S3 (and S3-compatible stores such as SeaweedFS and MiniStack), the rule is a CORS configuration on the bucket:
+
+```json
+{
+  "CORSRules": [
+    {
+      "AllowedOrigins": ["https://app.example.com"],
+      "AllowedMethods": ["PUT"],
+      "AllowedHeaders": ["Content-Type"],
+      "ExposeHeaders": [],
+      "MaxAgeSeconds": 3600
+    }
+  ]
+}
+```
+
+```bash
+aws s3api put-bucket-cors --bucket unverified-uploads --cors-configuration file://cors.json
+```
+
+For local testing, run the same command with `awslocal` (for example from `make-local-aws-resources.sh`) and a local
+origin such as `http://localhost:4200`. Other stores have the same settings under other names: CORS rules on the
+storage account's Blob service for Azure Blob Storage, and a bucket CORS configuration (`gcloud storage buckets update
+--cors-file`) for Google Cloud Storage.
+
+Notes:
+
+* CORS is not access control. It only tells browsers which pages may read responses. Anyone holding a presigned URL can
+  still use it outside a browser, so keep URL lifetimes short.
+* The page must send each part with no API headers (no `Authorization`, no `Idempotency-Key`). Extra headers both break
+  the signature and need allowing in the rule.
 
 ## Streamed Uploads (Earlier Approach)
 
@@ -187,7 +244,7 @@ Presigned URLs are a common capability among object stores:
 | AWS S3               | `GetPreSignedUrl` (used by `S3FileStorageService`) |
 | Azure Blob Storage   | Shared access signatures (SAS)                     |
 | Google Cloud Storage | Signed URLs                                        |
-| MinIO                | S3-compatible presigned URLs                       |
+| SeaweedFS            | S3-compatible presigned URLs                       |
 
 Download links include a `Content-Disposition` header suggesting the original
 `fileName` supplied at upload time.
