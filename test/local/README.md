@@ -300,6 +300,17 @@ head -c 12000000 /dev/urandom > /tmp/large.bin && echo potato >> /tmp/large.bin
 Presigned URLs are signed for `AWS_S3_PUBLIC_URL` (`http://localhost:4566` in the Compose file), so they work from the
 host while the API runs inside the Compose network.
 
+Uploads that are never completed stay `Uploading` unless cleanup is on. To try it, start the API with cleanup enabled
+and the shortest expiry, then leave an upload uncompleted:
+
+```bash
+UPLOADS__CLEANUP_ENABLED=true UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS=1 docker compose up -d api
+./scripts/upload/upload-file.sh --no-complete path/to/document.txt
+```
+
+The cleanup runs at startup and then hourly, so the upload becomes `Expired` on the first run more than an hour after
+it started. Restarting the API runs it again.
+
 MiniStack keeps its state, including uploaded files, in `data/ministack-data` beside the MariaDB data. Delete that
 folder for a fresh start.
 

@@ -21,6 +21,14 @@ internal sealed class UploadService(
     IAbstractedLockService lockService,
     IOptions<UploadOptions> uploadOptions) : IUploadService
 {
+    /// <summary>
+    ///     Held while an upload is completed or expired, so the two cannot interleave.
+    /// </summary>
+    internal static string CompletionLockKey(Guid uploadId)
+    {
+        return $"upload-completion:{uploadId:N}";
+    }
+
     private static string BuildObjectKey(Guid uploadId, string uploadedByUserId)
     {
         return $"{uploadedByUserId}/{uploadId:N}";
@@ -34,7 +42,7 @@ internal sealed class UploadService(
             throw new ResourceNotFoundException();
         }
 
-        if (aggregate.State is UploadState.Uploading or UploadState.Deleted)
+        if (aggregate.State is UploadState.Uploading or UploadState.Deleted or UploadState.Expired)
         {
             throw new BadRequestException("Upload is not available for download.");
         }
@@ -254,7 +262,7 @@ internal sealed class UploadService(
     public async Task<UploadSummaryModel> CompleteAsync(Guid id, CancellationToken cancellationToken = default)
     {
         // Two completions at once would both find every part and both record the upload as completed.
-        var heldLock = await lockService.GetLockAsync($"upload-completion:{id:N}", cancellationToken);
+        var heldLock = await lockService.GetLockAsync(CompletionLockKey(id), cancellationToken);
         if (!heldLock.IsAcquired)
         {
             throw new ConflictException("Upload is already being completed. Try again in a moment.");
@@ -316,6 +324,49 @@ internal sealed class UploadService(
             var summary = await repository.AppendEventAsync(id, UploadEventType.Completed, completedEvent,
                 cancellationToken);
             await eventBroadcaster.BroadcastUploadCompletedAsync(completedEvent, summary, cancellationToken);
+            return summary;
+        }
+        finally
+        {
+            await heldLock.UnlockAsync(CancellationToken.None);
+        }
+    }
+
+    public async Task<UploadSummaryModel> ExpireAsync(Guid id, DateTime createdBeforeUtc,
+        CancellationToken cancellationToken = default)
+    {
+        // A completion that is joining the parts right now must not have them aborted underneath it.
+        var heldLock = await lockService.GetLockAsync(CompletionLockKey(id), cancellationToken);
+        if (!heldLock.IsAcquired)
+        {
+            throw new ConflictException("Upload is being completed.");
+        }
+
+        try
+        {
+            // Read after taking the lock, so a completion that just finished is seen.
+            var aggregate = await repository.GetAggregateFromEventsAsync(id, cancellationToken);
+            if (aggregate.Id == Guid.Empty)
+            {
+                throw new ResourceNotFoundException();
+            }
+
+            if (aggregate.State != UploadState.Uploading)
+            {
+                throw new ConflictException($"Upload is {aggregate.State}, not waiting for its file.");
+            }
+
+            if (aggregate.DateCreatedUtc >= createdBeforeUtc)
+            {
+                throw new ConflictException("Upload is not old enough to expire.");
+            }
+
+            await RemoveIncompleteUploadAsync(aggregate, cancellationToken);
+
+            var expiredEvent = new UploadExpiredEvent {UploadId = id};
+            var summary = await repository.AppendEventAsync(id, UploadEventType.Expired, expiredEvent,
+                cancellationToken);
+            await eventBroadcaster.BroadcastUploadExpiredAsync(expiredEvent, summary, cancellationToken);
             return summary;
         }
         finally
@@ -496,6 +547,12 @@ internal sealed class UploadService(
         if (aggregate.State == UploadState.Deleted)
         {
             throw new BadRequestException("Upload is already deleted.");
+        }
+
+        if (aggregate.State == UploadState.Expired)
+        {
+            // Expiry already removed its file. Purge removes the record.
+            throw new BadRequestException("Upload has expired.");
         }
 
         var options = uploadOptions.Value;

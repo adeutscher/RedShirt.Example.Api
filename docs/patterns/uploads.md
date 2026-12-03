@@ -28,6 +28,8 @@ Configuration environment variables for the upload system.
 | File size above which uploads go in parts          | `UPLOADS__MULTIPART_THRESHOLD_BYTES`      | 100000000            |
 | Size of every part but the last                    | `UPLOADS__MULTIPART_PART_SIZE_BYTES`      | 50000000             |
 | Storage address that presigned URLs are signed for | `AWS_S3_PUBLIC_URL`                       | The service URL      |
+| Expire uploads that are never completed            | `UPLOADS__CLEANUP_ENABLED`                | false                |
+| Hours after starting before an upload expires      | `UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS`  | 24                   |
 
 Every size is in bytes. The part size must be from 5242880 (5 MiB) to 5368709120 (5 GiB), and a file may need at most
 10000 parts. These are S3's limits, kept as constants in `UploadOptions`. A file above 5 GiB always goes in parts, since
@@ -72,7 +74,8 @@ The flow is:
 
 Notes:
 
-* Completing is the client's job, not storage's. An upload whose client never completes it stays `Uploading`.
+* Completing is the client's job, not storage's. An upload whose client never completes it stays `Uploading` until
+  it expires. See [Abandoned Uploads](#abandoned-uploads).
 * Completion takes a distributed lock per upload, so two completions at once cannot both record the upload. The loser
   receives a 409.
 * Completion is safe to retry. If an earlier attempt joined the parts but failed before recording the event, storage no
@@ -128,14 +131,57 @@ refuses one `CopyObject` request for a source over 5 GiB, and multipart uploads 
 MiniStack supports `UploadPartCopy`, and an integration test covers the multipart path with a lowered threshold. Callers
 of `IFileStorageService.CopyAsync` do not need to know which path ran.
 
+### Abandoned Uploads
+
+A client can start an upload and never complete it: it crashed, lost its connection, or gave up. Until something
+removes them, its multipart upload keeps every part sent so far in storage (and keeps costing for it), and the upload
+record stays `Uploading`.
+
+With `UPLOADS__CLEANUP_ENABLED=true`, a hosted service in `BackgroundJobs.Cleanup` expires them. Every hour it:
+
+1. Searches for uploads still `Uploading` that started more than `UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS` ago.
+2. Expires each through the expire upload command. That aborts the multipart upload, deletes any object a single `PUT`
+   left, and records an `Expired` event. The upload moves to the `Expired` state.
+
+Notes:
+
+* The expiry counts from when the upload started, not from the last part sent. Signing fresh part URLs records no
+  event, so the API cannot tell a slow upload from an abandoned one. Set the expiry above the time the slowest expected
+  upload takes. It must be longer than `UPLOADS__UPLOAD_URL_LIFETIME_MINUTES`, which is checked at startup.
+* Expiry takes the same per-upload lock as completion, then reads the upload again. If a completion holds the lock,
+  the upload is skipped until the next run. If expiry holds it, the completion receives a 409, and a retry finds the
+  upload `Expired`.
+* Every API instance with cleanup enabled runs the service. That is safe for the same reason: an upload another
+  instance already expired is skipped.
+* An expired upload cannot be completed, downloaded, or deleted (there is nothing left to delete). Purging still
+  removes its record.
+* Uploads left `Uploading` by the earlier streamed approach expire too. They have nothing in storage to remove.
+
+As a backstop, give the unverified bucket a storage lifecycle rule that aborts incomplete multipart uploads after a
+few days. It catches multipart uploads the API never recorded, for example when recording the `Created` event failed
+and the abort after it failed too. Choose a period longer than `UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS`, so the rule
+does not remove parts of an upload the API still considers live.
+
+| Provider             | Lifecycle rule                                                                |
+| -------------------- | ----------------------------------------------------------------------------- |
+| AWS S3               | `AbortIncompleteMultipartUpload` with `DaysAfterInitiation`                   |
+| SeaweedFS            | Check the version's lifecycle support. Without it, expiry is the only cleanup |
+| Azure Blob Storage   | Not needed: uncommitted blocks are discarded after seven days                 |
+| Google Cloud Storage | `AbortIncompleteMultipartUpload` action with an `age` condition               |
+
+For AWS S3:
+
+```bash
+aws s3api put-bucket-lifecycle-configuration \
+  --bucket unverified-uploads \
+  --lifecycle-configuration '{"Rules": [{"ID": "abort-incomplete-uploads", "Status": "Enabled",
+    "Filter": {}, "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 3}}]}'
+```
+
 ### Not Yet Covered
 
 This is a first pass. Known gaps:
 
-* **Abandoned uploads**: nothing yet expires an upload that is never completed. Its multipart upload keeps its parts in
-  storage until something aborts it. An S3 lifecycle rule (`AbortIncompleteMultipartUpload`) on the unverified bucket
-  covers storage, but the upload record stays `Uploading`. A cleanup job in the style of the background job cleanup
-  could expire both.
 * **Browsers**: a browser client sending parts straight to storage needs a CORS rule on the unverified bucket. See
   [Browser Clients and CORS](#browser-clients-and-cors). The template's scripts do not need one.
 * **A .NET upload helper** for .NET clients is not part of this template.

@@ -3545,7 +3545,8 @@
           "Verified",
           "Rejected",
           "Deleted",
-          "Stored"
+          "Stored",
+          "Expired"
         ],
         "enum": [
           "Uploading",
@@ -3553,7 +3554,8 @@
           "Verified",
           "Rejected",
           "Deleted",
-          "Stored"
+          "Stored",
+          "Expired"
         ]
       },
       "UploadDetailsModel": {
@@ -3609,6 +3611,11 @@
             "nullable": true
           },
           "dateDeletedUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "dateExpiredUtc": {
             "type": "string",
             "format": "date-time",
             "nullable": true

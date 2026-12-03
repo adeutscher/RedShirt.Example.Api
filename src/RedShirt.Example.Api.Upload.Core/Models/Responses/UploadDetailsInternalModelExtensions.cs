@@ -28,7 +28,8 @@ public static class UploadDetailsInternalModelExtensions
             DateValidatedUtc = details.DateValidatedUtc,
             DateRejectedUtc = details.DateRejectedUtc,
             DateStoredUtc = details.DateStoredUtc,
-            DateDeletedUtc = details.DateDeletedUtc
+            DateDeletedUtc = details.DateDeletedUtc,
+            DateExpiredUtc = details.DateExpiredUtc
         };
     }
 }

@@ -22,4 +22,6 @@ public sealed class UploadDetailsModel
     public DateTime? DateStoredUtc { get; init; }
 
     public DateTime? DateDeletedUtc { get; init; }
+
+    public DateTime? DateExpiredUtc { get; init; }
 }

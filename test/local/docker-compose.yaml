@@ -236,6 +236,10 @@ services:
       # multipart uploads with small files.
       UPLOADS__MULTIPART_THRESHOLD_BYTES: "${UPLOADS__MULTIPART_THRESHOLD_BYTES-100000000}"
       UPLOADS__MULTIPART_PART_SIZE_BYTES: "${UPLOADS__MULTIPART_PART_SIZE_BYTES-50000000}"
+      # Expires uploads never completed. The service checks hourly, so with an expiry of 1 an abandoned upload expires
+      # within about two hours of starting.
+      UPLOADS__CLEANUP_ENABLED: "${UPLOADS__CLEANUP_ENABLED-false}"
+      UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS: "${UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS-24}"
       # Background jobs (in-API runner over the BackgroundJob table)
       ##
       BACKGROUND_JOBS__RUNNER_ENABLED: "${BACKGROUND_JOBS__RUNNER_ENABLED-true}"

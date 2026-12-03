@@ -10,5 +10,6 @@ public enum UploadState
     Verified,
     Rejected,
     Deleted,
-    Stored
+    Stored,
+    Expired
 }

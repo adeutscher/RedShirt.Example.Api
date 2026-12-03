@@ -33,6 +33,15 @@ public interface IUploadService
     Task<IReadOnlyList<UploadPartLinkModel>> GetUploadLinksAsync(UploadServiceUploadLinksRequest request,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    ///     Expires an <see cref="Models.UploadState.Uploading" /> upload created before
+    ///     <paramref name="createdBeforeUtc" />: removes the open multipart upload and any object the client sent, and
+    ///     records the upload as <see cref="Models.UploadState.Expired" />. Throws a conflict when the upload has moved on
+    ///     or is newer than the cutoff, so a cleanup that races a completion leaves the upload alone.
+    /// </summary>
+    Task<UploadSummaryModel> ExpireAsync(Guid id, DateTime createdBeforeUtc,
+        CancellationToken cancellationToken = default);
+
     Task<UploadSummaryModel> DeleteAsync(Guid id, CancellationToken cancellationToken = default);
 
     Task<UploadDetailsInternalModel> GetDetailsAsync(Guid id, CancellationToken cancellationToken = default);

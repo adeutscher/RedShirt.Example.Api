@@ -19,6 +19,7 @@ internal sealed class UploadAggregate
     private DateTime? DateRejectedUtc { get; set; }
     private DateTime? DateStoredUtc { get; set; }
     private DateTime? DateDeletedUtc { get; set; }
+    private DateTime? DateExpiredUtc { get; set; }
 
     private void Apply(UploadCreatedEvent uploadEvent, DateTime eventDateUtc)
     {
@@ -80,6 +81,13 @@ internal sealed class UploadAggregate
         State = UploadState.Deleted;
     }
 
+    private void Apply(UploadExpiredEvent uploadEvent, DateTime eventDateUtc)
+    {
+        DateExpiredUtc = eventDateUtc;
+        DateUpdatedUtc = eventDateUtc;
+        State = UploadState.Expired;
+    }
+
     private void ApplyEvent(UploadEventType eventType, string json, DateTime eventDateUtc)
     {
         switch (eventType)
@@ -101,6 +109,9 @@ internal sealed class UploadAggregate
                 break;
             case UploadEventType.Deleted:
                 Apply(JsonSerializer.Deserialize<UploadDeletedEvent>(json, JsonOptions)!, eventDateUtc);
+                break;
+            case UploadEventType.Expired:
+                Apply(JsonSerializer.Deserialize<UploadExpiredEvent>(json, JsonOptions)!, eventDateUtc);
                 break;
             default:
                 throw new InvalidOperationException($"Unknown upload event type '{eventType}'.");
@@ -193,7 +204,8 @@ internal sealed class UploadAggregate
             DateRejectedUtc = DateRejectedUtc,
             DateStoredUtc = DateStoredUtc,
             VerifiedStorageObjectKey = VerifiedStorageObjectKey,
-            DateDeletedUtc = DateDeletedUtc
+            DateDeletedUtc = DateDeletedUtc,
+            DateExpiredUtc = DateExpiredUtc
         };
     }
 

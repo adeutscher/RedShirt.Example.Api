@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <!--
-        Deletes old finished jobs from the BackgroundJob table through the API's CQRS handlers. The table stays when jobs
-        move to an applied JobWorker, so this project stays too: it does not use the in-API processing projects
-        (BackgroundJobs.Core, .Logic, .Runner).
+        Periodic cleanup through the API's CQRS handlers: deletes old finished jobs from the BackgroundJob table, and
+        expires uploads that were started but never completed. The table stays when jobs move to an applied JobWorker,
+        so this project stays too: it does not use the in-API processing projects (BackgroundJobs.Core, .Logic,
+        .Runner).
     -->
 
     <PropertyGroup>

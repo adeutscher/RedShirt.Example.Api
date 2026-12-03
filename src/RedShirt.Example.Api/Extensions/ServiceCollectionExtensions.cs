@@ -71,6 +71,8 @@ internal static class ServiceCollectionExtensions
             .AddOrders()
             .AddProducts(configuration)
             .AddUploads(configuration)
+            // Expires uploads never completed. Off unless UPLOADS__CLEANUP_ENABLED=true.
+            .AddUploadCleanup(configuration)
             // BackgroundJob table via Entity Framework Core. Kept whether jobs run here or in an applied JobWorker.
             .AddBackgroundJobs(configuration)
             // Deletes old finished jobs from that table, also kept with a JobWorker.

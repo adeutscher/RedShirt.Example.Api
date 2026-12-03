@@ -96,6 +96,11 @@ internal static class UploadAggregateTestSupport
         });
     }
 
+    internal static (UploadEventType EventType, object Payload) Expired(Guid uploadId)
+    {
+        return (UploadEventType.Expired, new UploadExpiredEvent {UploadId = uploadId});
+    }
+
     internal static (UploadEventType EventType, object Payload) Validated(Guid uploadId)
     {
         return (UploadEventType.Validated, new UploadValidatedEvent {UploadId = uploadId});

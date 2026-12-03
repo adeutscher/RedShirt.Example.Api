@@ -10,7 +10,8 @@ public enum UploadEventType
     Validated,
     Rejected,
     Stored,
-    Deleted
+    Deleted,
+    Expired
 }
 
 public sealed class UploadCreatedEvent
@@ -71,6 +72,15 @@ public sealed class UploadStoredEvent
 }
 
 public sealed class UploadDeletedEvent
+{
+    public required Guid UploadId { get; init; }
+}
+
+/// <summary>
+///     The upload stayed <see cref="Models.UploadState.Uploading" /> past the configured expiry, and the cleanup removed
+///     whatever storage held for it.
+/// </summary>
+public sealed class UploadExpiredEvent
 {
     public required Guid UploadId { get; init; }
 }
