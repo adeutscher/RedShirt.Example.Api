@@ -1,4 +1,5 @@
 using RedShirt.Example.Api.Common.Aws.S3FileStorage.IntegrationTests.Support;
+using RedShirt.Example.Api.Common.Aws.S3FileStorage.Services;
 using RedShirt.Example.Api.Common.FileStorage.Services;
 
 namespace RedShirt.Example.Api.Common.Aws.S3FileStorage.IntegrationTests.Tests.Services;
@@ -128,5 +129,39 @@ public class S3FileStoragePresignedUploadIntegrationTests
         Assert.Null(await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
             TestContext.Current.CancellationToken));
         Assert.Null(await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task CopyAsync_AboveThreshold_CopiesInPartsInsideStorage()
+    {
+        var environment = await MinistackTestEnvironment.TryCreateAsync(TestContext.Current.CancellationToken);
+        MinistackTestEnvironment.SkipUnlessAvailable(environment);
+        var (client, _) = environment!.Value;
+        // The real threshold is 5 GiB. Lowered here so that a small object takes the multipart path.
+        using var service = new S3FileStorageService(client, new S3PresigningClient(client))
+        {
+            MultipartCopyThresholdBytes = PartSize,
+            MultipartCopyPartSizeBytes = PartSize
+        };
+        var sourceKey = $"integration-tests/{Guid.NewGuid():N}";
+        var destinationKey = $"integration-tests/{Guid.NewGuid():N}";
+        var payload = new byte[PartSize * 2 + 1234];
+        Random.Shared.NextBytes(payload);
+
+        try
+        {
+            var url = await service.GetPresignedUploadUrlAsync(Bucket, sourceKey, TimeSpan.FromMinutes(5),
+                TestContext.Current.CancellationToken);
+            await PutAsync(url, payload, 0, payload.Length);
+
+            await service.CopyAsync(Bucket, sourceKey, Bucket, destinationKey, TestContext.Current.CancellationToken);
+
+            Assert.Equal(payload, await ReadAsync(service, destinationKey));
+        }
+        finally
+        {
+            await service.DeleteAsync(Bucket, sourceKey, CancellationToken.None);
+            await service.DeleteAsync(Bucket, destinationKey, CancellationToken.None);
+        }
     }
 }

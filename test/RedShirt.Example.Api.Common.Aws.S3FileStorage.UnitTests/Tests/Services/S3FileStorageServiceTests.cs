@@ -80,10 +80,18 @@ public class S3FileStorageServiceTests
         return (s3, capturedBody);
     }
 
-    [Fact]
-    public async Task CopyAsync_CopiesBetweenBuckets()
+    private static Mock<IAmazonS3> CreateCopyS3Mock(long sourceSizeBytes)
     {
         var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        s3.Setup(x => x.GetObjectMetadataAsync("source", "source-key", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GetObjectMetadataResponse {ContentLength = sourceSizeBytes});
+        return s3;
+    }
+
+    [Fact]
+    public async Task CopyAsync_AtOrUnderThreshold_UsesOneCopyRequest()
+    {
+        var s3 = CreateCopyS3Mock(S3FileStorageService.MaxSingleCopySizeBytes);
         s3.Setup(x => x.CopyObjectAsync("source", "source-key", "destination", "destination-key",
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(new CopyObjectResponse());
@@ -93,6 +101,95 @@ public class S3FileStorageServiceTests
             TestContext.Current.CancellationToken);
 
         s3.VerifyAll();
+    }
+
+    [Fact]
+    public async Task CopyAsync_AboveThreshold_CopiesByteRangesInParts_AndCompletesInOrder()
+    {
+        const long partSize = 5_242_880;
+        const long size = partSize * 2 + 10;
+        var s3 = CreateCopyS3Mock(size);
+        var copied = new System.Collections.Concurrent.ConcurrentBag<CopyPartRequest>();
+        CompleteMultipartUploadRequest? completed = null;
+        s3.Setup(x => x.InitiateMultipartUploadAsync(
+                It.Is<InitiateMultipartUploadRequest>(r => r.BucketName == "destination" && r.Key == "destination-key"),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new InitiateMultipartUploadResponse {UploadId = "copy-id"});
+        s3.Setup(x => x.CopyPartAsync(It.IsAny<CopyPartRequest>(), It.IsAny<CancellationToken>()))
+            .Callback<CopyPartRequest, CancellationToken>((request, _) => copied.Add(request))
+            .ReturnsAsync((CopyPartRequest request, CancellationToken _) =>
+                new CopyPartResponse {ETag = $"etag-{request.PartNumber}"});
+        s3.Setup(x => x.CompleteMultipartUploadAsync(It.IsAny<CompleteMultipartUploadRequest>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<CompleteMultipartUploadRequest, CancellationToken>((request, _) => completed = request)
+            .ReturnsAsync(new CompleteMultipartUploadResponse());
+
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object))
+        {
+            MultipartCopyThresholdBytes = partSize,
+            MultipartCopyPartSizeBytes = partSize
+        };
+        await service.CopyAsync("source", "source-key", "destination", "destination-key",
+            TestContext.Current.CancellationToken);
+
+        var parts = copied.OrderBy(r => r.PartNumber).ToList();
+        Assert.Equal([1, 2, 3], parts.Select(r => r.PartNumber ?? 0));
+        Assert.Equal([0L, partSize, partSize * 2], parts.Select(r => r.FirstByte ?? -1));
+        Assert.Equal([partSize - 1, partSize * 2 - 1, size - 1], parts.Select(r => r.LastByte ?? -1));
+        Assert.All(parts, r =>
+        {
+            Assert.Equal("source", r.SourceBucket);
+            Assert.Equal("source-key", r.SourceKey);
+            Assert.Equal("copy-id", r.UploadId);
+        });
+        Assert.Equal("copy-id", completed!.UploadId);
+        Assert.Equal(["etag-1", "etag-2", "etag-3"], completed.PartETags.Select(p => p.ETag));
+        s3.Verify(x => x.CopyObjectAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CopyAsync_WhenPartCopyFails_AbortsMultipartUpload()
+    {
+        const long partSize = 5_242_880;
+        var s3 = CreateCopyS3Mock(partSize * 3);
+        s3.Setup(x => x.InitiateMultipartUploadAsync(It.IsAny<InitiateMultipartUploadRequest>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new InitiateMultipartUploadResponse {UploadId = "copy-id"});
+        s3.Setup(x => x.CopyPartAsync(It.IsAny<CopyPartRequest>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new AmazonS3Exception("copy failed"));
+        s3.Setup(x => x.AbortMultipartUploadAsync("destination", "destination-key", "copy-id",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AbortMultipartUploadResponse());
+
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object))
+        {
+            MultipartCopyThresholdBytes = partSize,
+            MultipartCopyPartSizeBytes = partSize
+        };
+
+        await Assert.ThrowsAsync<AmazonS3Exception>(() => service.CopyAsync("source", "source-key", "destination",
+            "destination-key", TestContext.Current.CancellationToken));
+
+        s3.Verify(x => x.AbortMultipartUploadAsync("destination", "destination-key", "copy-id",
+            It.IsAny<CancellationToken>()), Times.Once);
+        s3.Verify(x => x.CompleteMultipartUploadAsync(It.IsAny<CompleteMultipartUploadRequest>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(6_000_000_000L, 536_870_912L)]
+    // 5 TiB, the largest S3 object: 512 MiB parts would need over 10,000 of them.
+    [InlineData(5_497_558_138_880L, 549_755_814L)]
+    public void CopyPartSizeFor_StaysWithinPartLimit(long sizeBytes, long expectedPartSize)
+    {
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
+
+        var partSize = service.CopyPartSizeFor(sizeBytes);
+
+        Assert.Equal(expectedPartSize, partSize);
+        Assert.True((sizeBytes + partSize - 1) / partSize <= 10_000);
     }
 
     [Fact]

@@ -80,12 +80,111 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
         };
     }
 
-    public Task CopyAsync(string sourceBucketName, string sourceObjectKey, string destinationBucketName,
+    /// <summary>
+    ///     The largest object one <c>CopyObject</c> request copies. S3 refuses a larger source outright.
+    /// </summary>
+    internal const long MaxSingleCopySizeBytes = 5_368_709_120;
+
+    /// <summary>The most parts in one multipart upload.</summary>
+    private const int MaxParts = 10_000;
+
+    /// <summary>The smallest part, except the last.</summary>
+    private const long MinPartSizeBytes = 5_242_880;
+
+    /// <summary>Parts copied at once. Each is a request that S3 serves on its side, so a few at once is enough.</summary>
+    private const int ConcurrentPartCopies = 4;
+
+    /// <summary>Objects above this are copied in parts. Lowered by tests to try multipart copies with small objects.</summary>
+    internal long MultipartCopyThresholdBytes { get; init; } = MaxSingleCopySizeBytes;
+
+    /// <summary>The preferred size of each copied part. Raised as needed to stay within <see cref="MaxParts" />.</summary>
+    internal long MultipartCopyPartSizeBytes { get; init; } = 536_870_912;
+
+    public async Task CopyAsync(string sourceBucketName, string sourceObjectKey, string destinationBucketName,
         string destinationObjectKey, CancellationToken cancellationToken = default)
     {
-        // A single CopyObject request handles objects up to 5 GB. Larger objects would need a multipart copy.
-        return s3.CopyObjectAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
-            cancellationToken);
+        var metadata = await s3.GetObjectMetadataAsync(sourceBucketName, sourceObjectKey, cancellationToken)
+            .ConfigureAwait(false);
+        var sizeBytes = metadata.ContentLength;
+        if (sizeBytes <= MultipartCopyThresholdBytes)
+        {
+            await s3.CopyObjectAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await MultipartCopyAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
+            sizeBytes, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The size of each copied part for an object of <paramref name="sizeBytes" />.</summary>
+    internal long CopyPartSizeFor(long sizeBytes)
+    {
+        var partSize = Math.Max(MultipartCopyPartSizeBytes, MinPartSizeBytes);
+        // Grow the parts when the preferred size would need more than the allowed number of them.
+        return Math.Max(partSize, (sizeBytes + MaxParts - 1) / MaxParts);
+    }
+
+    /// <summary>
+    ///     Copies an object above the single-copy limit inside S3: start a multipart upload at the destination, copy
+    ///     byte ranges of the source into it with <c>UploadPartCopy</c>, and complete it. The bytes never pass through
+    ///     this process. A failure aborts the upload so that no copied parts are left behind.
+    /// </summary>
+    private async Task MultipartCopyAsync(string sourceBucketName, string sourceObjectKey,
+        string destinationBucketName, string destinationObjectKey, long sizeBytes,
+        CancellationToken cancellationToken)
+    {
+        var partSize = CopyPartSizeFor(sizeBytes);
+        var partCount = (int) ((sizeBytes + partSize - 1) / partSize);
+
+        var initiated = await s3.InitiateMultipartUploadAsync(new InitiateMultipartUploadRequest
+        {
+            BucketName = destinationBucketName,
+            Key = destinationObjectKey
+        }, cancellationToken).ConfigureAwait(false);
+        var uploadId = initiated.UploadId;
+
+        try
+        {
+            var etags = new PartETag[partCount];
+            await Parallel.ForEachAsync(Enumerable.Range(1, partCount),
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = ConcurrentPartCopies,
+                    CancellationToken = cancellationToken
+                },
+                async (partNumber, token) =>
+                {
+                    var firstByte = (partNumber - 1) * partSize;
+                    var lastByte = Math.Min(firstByte + partSize, sizeBytes) - 1;
+                    var response = await s3.CopyPartAsync(new CopyPartRequest
+                    {
+                        SourceBucket = sourceBucketName,
+                        SourceKey = sourceObjectKey,
+                        DestinationBucket = destinationBucketName,
+                        DestinationKey = destinationObjectKey,
+                        UploadId = uploadId,
+                        PartNumber = partNumber,
+                        FirstByte = firstByte,
+                        LastByte = lastByte
+                    }, token).ConfigureAwait(false);
+                    etags[partNumber - 1] = new PartETag(partNumber, response.ETag);
+                }).ConfigureAwait(false);
+
+            await s3.CompleteMultipartUploadAsync(new CompleteMultipartUploadRequest
+            {
+                BucketName = destinationBucketName,
+                Key = destinationObjectKey,
+                UploadId = uploadId,
+                PartETags = etags.ToList()
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            await AbortMultipartUploadAsync(destinationBucketName, destinationObjectKey, uploadId,
+                CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
     }
 
     public Task DeleteAsync(string bucketName, string objectKey, CancellationToken cancellationToken = default)

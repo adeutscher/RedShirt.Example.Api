@@ -8,6 +8,8 @@ public interface IFileStorageService
 {
     /// <summary>
     ///     Copies an object within storage, possibly between buckets, without passing its bytes through the caller.
+    ///     Implementations copy objects of any size the store holds, in parts where the store limits a single copy
+    ///     (S3 copies at most 5 GiB in one request).
     /// </summary>
     Task CopyAsync(string sourceBucketName, string sourceObjectKey, string destinationBucketName,
         string destinationObjectKey, CancellationToken cancellationToken = default);

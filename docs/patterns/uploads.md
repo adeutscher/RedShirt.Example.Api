@@ -113,6 +113,21 @@ example `http://ministack:4566` inside the Compose network) does not work for a 
 `AWS_S3_PUBLIC_URL` is set, `S3FileStorageService` signs upload and download URLs with a second client for that address
 instead. The local Compose stack sets it to `http://localhost:4566`.
 
+### Copying Large Files to the Verified Bucket
+
+The move to the verified bucket copies the object inside storage, so the bytes never pass through the worker. S3
+refuses one `CopyObject` request for a source over 5 GiB, and multipart uploads let files grow past that. So
+`S3FileStorageService.CopyAsync` checks the source's size first:
+
+* **Up to 5 GiB**: one `CopyObject` request, as before.
+* **Above 5 GiB**: a multipart copy. It starts a multipart upload at the destination, copies byte ranges of the source
+  into it with `UploadPartCopy` (`CopyPartAsync` in the .NET SDK), four parts at a time, and completes it. Parts are
+  512 MiB, grown as needed so that even a 5 TiB object (S3's largest) needs at most 10000 of them. A failure aborts the
+  multipart upload, so no copied parts are left behind.
+
+MiniStack supports `UploadPartCopy`, and an integration test covers the multipart path with a lowered threshold. Callers
+of `IFileStorageService.CopyAsync` do not need to know which path ran.
+
 ### Not Yet Covered
 
 This is a first pass. Known gaps:
@@ -121,11 +136,6 @@ This is a first pass. Known gaps:
   storage until something aborts it. An S3 lifecycle rule (`AbortIncompleteMultipartUpload`) on the unverified bucket
   covers storage, but the upload record stays `Uploading`. A cleanup job in the style of the background job cleanup
   could expire both.
-* **Copies above 5 GB**: the move to the verified bucket uses one `CopyObject` request, and S3 refuses a single copy
-  request for a source over 5 GB. Larger files need a multipart copy: start a multipart upload at the destination,
-  copy byte ranges of the source into it with `UploadPartCopy` (`CopyPartAsync` in the .NET SDK), then complete it.
-  The copy still happens inside storage, without the bytes passing through the worker. Check that the local store
-  supports `UploadPartCopy` before relying on it.
 * **Browsers**: a browser client sending parts straight to storage needs a CORS rule on the unverified bucket. See
   [Browser Clients and CORS](#browser-clients-and-cors). The template's scripts do not need one.
 * **A .NET upload helper** for .NET clients is not part of this template.
