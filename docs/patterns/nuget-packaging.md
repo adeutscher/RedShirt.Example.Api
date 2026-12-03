@@ -2,13 +2,17 @@
 
 ## Carving API Projects
 
-The main point of a NuGet package is to standardize and distribute a library. This API already partitions code off into
-subprojects, so if you are using this template multiple times over as part of a larger effort it makes sense to consider
-centralizing that logic across instances.
+The main point of a NuGet package is to standardize and distribute a library. This API template already partitions code
+off into subprojects and shares some projects 1-to-1 with its Job Worker example sibling
+at [RedShirt.Example.JobWorker](https://github.com/adeutscher/RedShirt.Example.JobWorker) (different namespaces aside).
+If you are using these templates multiple times over as part of a larger effort it makes sense to consider centralizing
+that logic across instances.
 
 This template's main reasoning for not using separate NuGet packages is convenience, transparency, and development
 convenience with one repo. That thinking doesn't necessarily hold up in an applied project that might not need to be
 transparent with the public and might involve keeping multiple repos up to standard.
+
+### Pros and Cons
 
 Pros of carving off logic:
 
@@ -23,6 +27,15 @@ Cons of carving off logic:
   have a secondary dependency on `AWSSDK.Core`. For example, using a NuGet with implementation shortcuts for S3 for a
   project that already used other AWS elements made partitioning more trouble than it was worth because of `AWSSDK.Core`
   upgrade conflicts.
+
+### NuGet Candidates
+
+If you wanted to carve off logic into NuGets, then I would suggest:
+
+* Common projects such as `Common.Distributed` (Redis), secret managers.
+    * These are also used by the [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker).
+
+### Conclusion
 
 At the end of the day, you'll need to weigh the standardization potential of packaging versus the speed of just
 copy-pasting common code (especially if the common code is well-abstracted and partitioned off already).
