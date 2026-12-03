@@ -8,7 +8,9 @@
         <File Path="docs\patterns\authentication.md"/>
         <File Path="docs\patterns\background-events.md"/>
         <File Path="docs\patterns\event-sourcing.md"/>
+        <File Path="docs\patterns\hosting.md"/>
         <File Path="docs\patterns\nuget-packaging.md"/>
+        <File Path="docs\patterns\rest-api.md"/>
         <File Path="docs\patterns\rosalyn-source-generation.md"/>
         <File Path="docs\patterns\scaffolding.md"/>
         <File Path="docs\patterns\secret-manager.md"/>
