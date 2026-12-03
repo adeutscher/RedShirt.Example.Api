@@ -1,7 +1,8 @@
 # RedShirt.Example.Api
 
-Forkable ASP.NET Core API template: rename the namespace, keep the scaffolding. Includes JWT authorization, optional
-Roslyn-generated data access, file uploads, OpenAPI clients via NSwag, and a local Docker Compose stack.
+ASP.NET Core API template. Made to provide a stable scaffolding with a conveniently-renamable namespace. Includes JWT
+authorization, optional Roslyn-generated data access, file uploads, OpenAPI clients via NSwag, and a local Docker
+Compose stack.
 
 # Template
 
