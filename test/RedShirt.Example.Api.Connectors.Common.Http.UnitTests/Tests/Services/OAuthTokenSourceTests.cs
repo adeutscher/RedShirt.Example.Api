@@ -51,15 +51,18 @@ public class OAuthTokenSourceTests
             }));
     }
 
-    [Fact]
-    public void ConfigurationModel_EffectiveFallback_FloorsAtOneMinute()
+    [Theory]
+    [InlineData(0, 1)]
+    [InlineData(-5, 1)]
+    [InlineData(20, 20)]
+    public void ConfigurationModel_EffectiveFallback_FloorsAtOneMinute(int configured, int expectedMinutes)
     {
         var model = new OAuthTokenSource.ConfigurationModel
         {
-            FallbackJwtExpiryTimeMinutes = 0
+            FallbackJwtExpiryTimeMinutes = configured
         };
 
-        Assert.Equal(TimeSpan.FromMinutes(1), model.EffectiveFallbackJwtExpiryTimeMinutes);
+        Assert.Equal(TimeSpan.FromMinutes(expectedMinutes), model.EffectiveFallbackJwtExpiryTimeMinutes);
     }
 
     [Fact]
@@ -118,8 +121,10 @@ public class OAuthTokenSourceTests
             sut.GetTokenAsync(null!, cancellationToken: TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task GetTokenAsync_ThrowsOAuthRequestException_OnNonSuccessStatus()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetTokenAsync_ThrowsOAuthRequestException_OnNonSuccessStatus(bool queriedSecretManager)
     {
         var secrets = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
         secrets
@@ -131,7 +136,7 @@ public class OAuthTokenSourceTests
                     [ClientIdPath] = "id",
                     [ClientSecretPath] = "secret"
                 },
-                QueriedSecretManager = false
+                QueriedSecretManager = queriedSecretManager
             });
 
         var sut = CreateSut(secrets.Object,
@@ -142,7 +147,8 @@ public class OAuthTokenSourceTests
 
         Assert.Equal(HttpStatusCode.Unauthorized, ex.StatusCode);
         Assert.False(ex.CredentialStorageProblem);
-        Assert.False(ex.FreshCredentialCacheResult);
+        // Only credentials freshly pulled from the secret manager count as a fresh credential result.
+        Assert.Equal(queriedSecretManager, ex.FreshCredentialCacheResult);
     }
 
     [Fact]
@@ -168,6 +174,61 @@ public class OAuthTokenSourceTests
 
         await Assert.ThrowsAsync<OAuthRequestJsonException>(() =>
             sut.GetTokenAsync(Request(), cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_ThrowsOAuthRequestJsonException_WhenResponseIsNotJson()
+    {
+        var secrets = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
+        secrets
+            .Setup(s => s.GetSecretsAsync(It.IsAny<List<string>>(), null, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretManagerCacheSecretsResponse
+            {
+                Values = new Dictionary<string, string>
+                {
+                    [ClientIdPath] = "id",
+                    [ClientSecretPath] = "secret"
+                },
+                QueriedSecretManager = false
+            });
+
+        var sut = CreateSut(secrets.Object, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("not-json", Encoding.UTF8, "application/json")
+        }));
+
+        await Assert.ThrowsAsync<OAuthRequestJsonException>(() =>
+            sut.GetTokenAsync(Request(), cancellationToken: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task GetTokenAsync_UsesExpiresIn_WhenPresent()
+    {
+        var secrets = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
+        secrets
+            .Setup(s => s.GetSecretsAsync(It.IsAny<List<string>>(), null, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SecretManagerCacheSecretsResponse
+            {
+                Values = new Dictionary<string, string>
+                {
+                    [ClientIdPath] = "id",
+                    [ClientSecretPath] = "secret"
+                },
+                QueriedSecretManager = false
+            });
+
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"access_token":"tok","expires_in":120}""", Encoding.UTF8,
+                "application/json")
+        });
+
+        var before = DateTimeOffset.UtcNow;
+        var sut = CreateSut(secrets.Object, handler);
+        var result = await sut.GetTokenAsync(Request(), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Equal("tok", result.AccessToken);
+        Assert.InRange(result.ExpiresAtUtc, before.AddSeconds(119), before.AddSeconds(125));
     }
 
     [Fact]
@@ -199,12 +260,14 @@ public class OAuthTokenSourceTests
         Assert.InRange(result.ExpiresAtUtc, before.AddMinutes(14), before.AddMinutes(16).AddSeconds(5));
     }
 
-    [Fact]
-    public async Task GetTokenAsync_WrapsSecretManagerFailure_AsOAuthRequestException()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetTokenAsync_WrapsSecretManagerFailure_AsOAuthRequestException(bool force)
     {
         var secrets = new Mock<ISecretManagerCacheService>(MockBehavior.Strict);
         secrets
-            .Setup(s => s.GetSecretsAsync(It.IsAny<List<string>>(), null, true, It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSecretsAsync(It.IsAny<List<string>>(), null, force, It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ApiSecretManagerException("ssm boom")
             {
                 IsHandled = false,
@@ -215,9 +278,10 @@ public class OAuthTokenSourceTests
         var sut = CreateSut(secrets.Object, new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)));
 
         var ex = await Assert.ThrowsAsync<OAuthRequestException>(() =>
-            sut.GetTokenAsync(Request(), true, TestContext.Current.CancellationToken));
+            sut.GetTokenAsync(Request(), force, TestContext.Current.CancellationToken));
 
         Assert.True(ex.CredentialStorageProblem);
+        // The cache layer is assumed to work, so a failure is blamed on the secret manager behind it.
         Assert.True(ex.FreshCredentialCacheResult);
         Assert.Null(ex.StatusCode);
         Assert.IsType<ApiSecretManagerException>(ex.InnerException);
