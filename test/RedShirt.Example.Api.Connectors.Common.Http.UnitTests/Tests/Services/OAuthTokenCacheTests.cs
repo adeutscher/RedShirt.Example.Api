@@ -73,6 +73,34 @@ public class OAuthTokenCacheTests
     }
 
     [Fact]
+    public async Task GetAsync_RequestsFreshToken_WhenCachedTokenExpired()
+    {
+        var request = Request();
+        var source = new Mock<IOAuthTokenSource>(MockBehavior.Strict);
+        source
+            .SetupSequence(s => s.GetTokenAsync(request, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthTokenResponse
+            {
+                AccessToken = "tok-expired",
+                ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1)
+            })
+            .ReturnsAsync(new OAuthTokenResponse
+            {
+                AccessToken = "tok-fresh",
+                ExpiresAtUtc = DateTimeOffset.UtcNow.AddHours(1)
+            });
+
+        var cache = new OAuthTokenCache(source.Object);
+
+        _ = await cache.GetAsync(request, false, false, TestContext.Current.CancellationToken);
+        var second = await cache.GetAsync(request, false, false, TestContext.Current.CancellationToken);
+
+        Assert.Equal("tok-fresh", second.AccessToken);
+        Assert.Equal(TokenCacheState.FreshToken, second.TokenCacheState);
+        source.Verify(s => s.GetTokenAsync(request, false, It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
     public async Task GetAsync_ReturnsCachedToken_WhenStillValid()
     {
         var request = Request();
