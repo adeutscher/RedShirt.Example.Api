@@ -11,6 +11,7 @@ Currently, the template provides 5 possible implementations:
 * [Docker Secrets](https://docs.docker.com/reference/compose-file/secrets/)
   ([Secondary Link](https://docs.docker.com/engine/swarm/secrets/))
 * [HashiCorp Vault](https://developer.hashicorp.com/vault) (KV version 2 secrets engine)
+    * Likely also usable with [OpenBao](https://openbao.org/). See [OpenBao](#openbao) below.
 * [Infisical](https://infisical.com/docs)
 
 Pick one in `src/RedShirt.Example.Api/Extensions/ServiceCollectionExtensions.cs` by swapping the active
@@ -201,6 +202,47 @@ mount would take these changes:
 
 This keeps one KV version per API. Reading from version 1 and version 2 mounts at the same time would need the mount
 and version in the key itself (for example `kv1:path#field`), which is a larger change to `VaultSecretReference`.
+
+### OpenBao
+
+[OpenBao](https://openbao.org/) is the Linux Foundation fork of Vault, made after HashiCorp moved Vault to the Business
+Source License. It is MPL 2.0 licensed, which may matter if Vault's license is a concern for you.
+
+My opinion is that the Vault secret manager should work against OpenBao without code changes, but that has not been
+tested in this template. Treat it as likely, not promised. The reasoning:
+
+* OpenBao forked from Vault 1.14 and keeps the same `/v1/...` HTTP API. VaultSharp only speaks that HTTP API, so it
+  does not know or care which server answers.
+* Everything this secret manager uses exists in OpenBao: the `X-Vault-Token` header (or a bearer token), the KV
+  version 2 engine (`/v1/<mount>/data/<path>`), token auth and AppRole auth.
+* Namespaces arrived in OpenBao 2.3, routed with the same `X-Vault-Namespace` header that VaultSharp sends for
+  `COMMON__SECRETS__VAULT__NAMESPACE`. Leave `NAMESPACE` unset on older OpenBao releases.
+* The status codes the failure classification relies on (400, 403, 404, 429, 5xx) mean the same thing. 473 is a Vault
+  Enterprise performance standby code. OpenBao may never send it, which is harmless.
+
+The caveats:
+
+* OpenBao's API documentation says it does not yet promise backwards compatibility, even for the `/v1` prefix. The two
+  projects can drift apart, and VaultSharp is developed and tested against Vault, not OpenBao.
+* The Kubernetes auth and KV version 1 notes above apply unchanged, since OpenBao has both.
+
+If you adopt OpenBao:
+
+1. Configure it exactly as for Vault. Every setting keeps its `COMMON__SECRETS__VAULT__*` name.
+2. Before relying on it, smoke test against an OpenBao dev server with a real key, for example the Redis connection
+   string. Running the container with no arguments starts a dev server.
+
+   ```bash
+   docker run --rm -d --name openbao -p 8200:8200 -e BAO_DEV_ROOT_TOKEN_ID=dev-root openbao/openbao
+   ```
+
+   Check that `secret/` is a KV version 2 mount with `bao secrets list -detailed` (look for `version:2`), and create
+   one with `bao secrets enable -version=2 -path=secret kv` if it is not.
+3. Recheck after upgrading OpenBao or VaultSharp. If the two do drift apart, the fix most likely belongs in
+   `VaultClientWrapper`, which is the only class that calls VaultSharp's secrets API.
+4. Keep the `HashiCorp` project name and `AddSecretManagerVault` while the APIs match. Renaming would only add a second
+   name for the same code. If OpenBao-only differences ever need code, copy the project into an `OpenBao` one at that
+   point rather than branching inside the Vault one.
 
 ## Infisical
 
