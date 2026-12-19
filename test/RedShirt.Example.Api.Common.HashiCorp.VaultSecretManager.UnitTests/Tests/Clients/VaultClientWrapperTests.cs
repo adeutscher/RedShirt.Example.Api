@@ -34,29 +34,17 @@ public class VaultClientWrapperTests
     }
 
     [Fact]
-    public async Task ReadsFromConfiguredMountPoint()
-    {
-        var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
-        client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("app/db", null, "kv", null))
-            .ReturnsAsync(SecretWith("password", "p"));
-
-        var result = await CreateWrapper(client, VaultAuthMethod.Token, "/kv/")
-            .ReadKeyValueV2SecretAsync("app/db", TestContext.Current.CancellationToken);
-
-        Assert.Equal("p", result["password"]);
-    }
-
-    [Fact]
-    public async Task DefaultsToSecretMountPoint()
+    public async Task AppRole_ForbiddenTwice_Throws()
     {
         var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
         client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null))
-            .ReturnsAsync(SecretWith("value", "v"));
+            .ThrowsAsync(new VaultApiException(HttpStatusCode.Forbidden, "permission denied"));
 
-        var result = await CreateWrapper(client, VaultAuthMethod.Token)
-            .ReadKeyValueV2SecretAsync("a", TestContext.Current.CancellationToken);
+        var thrown = await Assert.ThrowsAsync<VaultApiException>(() => CreateWrapper(client, VaultAuthMethod.AppRole)
+            .ReadKeyValueV2SecretAsync("a", TestContext.Current.CancellationToken));
 
-        Assert.Equal("v", result["value"]);
+        Assert.Equal(HttpStatusCode.Forbidden, thrown.HttpStatusCode);
+        client.Verify(c => c.V1.Auth.ResetVaultToken(), Times.Once);
     }
 
     [Fact]
@@ -73,34 +61,6 @@ public class VaultClientWrapperTests
         Assert.Equal("v", result["value"]);
         client.Verify(c => c.V1.Auth.ResetVaultToken(), Times.Once);
         client.Verify(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task AppRole_ForbiddenTwice_Throws()
-    {
-        var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
-        client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null))
-            .ThrowsAsync(new VaultApiException(HttpStatusCode.Forbidden, "permission denied"));
-
-        var thrown = await Assert.ThrowsAsync<VaultApiException>(() => CreateWrapper(client, VaultAuthMethod.AppRole)
-            .ReadKeyValueV2SecretAsync("a", TestContext.Current.CancellationToken));
-
-        Assert.Equal(HttpStatusCode.Forbidden, thrown.HttpStatusCode);
-        client.Verify(c => c.V1.Auth.ResetVaultToken(), Times.Once);
-    }
-
-    [Fact]
-    public async Task Token_Forbidden_DoesNotReauthenticate()
-    {
-        var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
-        client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null))
-            .ThrowsAsync(new VaultApiException(HttpStatusCode.Forbidden, "permission denied"));
-
-        await Assert.ThrowsAsync<VaultApiException>(() => CreateWrapper(client, VaultAuthMethod.Token)
-            .ReadKeyValueV2SecretAsync("a", TestContext.Current.CancellationToken));
-
-        client.Verify(c => c.V1.Auth.ResetVaultToken(), Times.Never);
-        client.Verify(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null), Times.Once);
     }
 
     [Fact]
@@ -128,5 +88,45 @@ public class VaultClientWrapperTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CreateWrapper(client, VaultAuthMethod.Token)
             .ReadKeyValueV2SecretAsync("a", cts.Token));
+    }
+
+    [Fact]
+    public async Task DefaultsToSecretMountPoint()
+    {
+        var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
+        client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null))
+            .ReturnsAsync(SecretWith("value", "v"));
+
+        var result = await CreateWrapper(client, VaultAuthMethod.Token)
+            .ReadKeyValueV2SecretAsync("a", TestContext.Current.CancellationToken);
+
+        Assert.Equal("v", result["value"]);
+    }
+
+    [Fact]
+    public async Task ReadsFromConfiguredMountPoint()
+    {
+        var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
+        client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("app/db", null, "kv", null))
+            .ReturnsAsync(SecretWith("password", "p"));
+
+        var result = await CreateWrapper(client, VaultAuthMethod.Token, "/kv/")
+            .ReadKeyValueV2SecretAsync("app/db", TestContext.Current.CancellationToken);
+
+        Assert.Equal("p", result["password"]);
+    }
+
+    [Fact]
+    public async Task Token_Forbidden_DoesNotReauthenticate()
+    {
+        var client = new Mock<IVaultClient> {DefaultValue = DefaultValue.Mock};
+        client.Setup(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null))
+            .ThrowsAsync(new VaultApiException(HttpStatusCode.Forbidden, "permission denied"));
+
+        await Assert.ThrowsAsync<VaultApiException>(() => CreateWrapper(client, VaultAuthMethod.Token)
+            .ReadKeyValueV2SecretAsync("a", TestContext.Current.CancellationToken));
+
+        client.Verify(c => c.V1.Auth.ResetVaultToken(), Times.Never);
+        client.Verify(c => c.V1.Secrets.KeyValue.V2.ReadSecretAsync("a", null, "secret", null), Times.Once);
     }
 }

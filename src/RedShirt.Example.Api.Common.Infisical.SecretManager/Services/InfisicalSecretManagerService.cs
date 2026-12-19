@@ -19,6 +19,22 @@ internal sealed class InfisicalSecretManagerService(
     IInfisicalRetryWrapperService retryWrapperService,
     IOptions<InfisicalConfigurationModel> options) : ISecretManagerService
 {
+    private async Task<string> FetchAsync(InfisicalSecretReference reference, CancellationToken cancellationToken)
+    {
+        var accessToken = await tokenSource.GetAccessTokenAsync(cancellationToken);
+        try
+        {
+            return await apiClient.GetSecretValueAsync(accessToken, reference, cancellationToken);
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            // The token was revoked or expired early. Log in again and try once more.
+            tokenSource.Invalidate(accessToken);
+            accessToken = await tokenSource.GetAccessTokenAsync(cancellationToken);
+            return await apiClient.GetSecretValueAsync(accessToken, reference, cancellationToken);
+        }
+    }
+
     public Task<string> GetSecretAsync(string key, CancellationToken cancellationToken = default)
     {
         var reference = InfisicalSecretReference.Parse(key, options.Value.EffectiveSecretPath);
@@ -45,21 +61,5 @@ internal sealed class InfisicalSecretManagerService(
         }
 
         return result;
-    }
-
-    private async Task<string> FetchAsync(InfisicalSecretReference reference, CancellationToken cancellationToken)
-    {
-        var accessToken = await tokenSource.GetAccessTokenAsync(cancellationToken);
-        try
-        {
-            return await apiClient.GetSecretValueAsync(accessToken, reference, cancellationToken);
-        }
-        catch (HttpRequestException exception) when (exception.StatusCode == HttpStatusCode.Unauthorized)
-        {
-            // The token was revoked or expired early. Log in again and try once more.
-            tokenSource.Invalidate(accessToken);
-            accessToken = await tokenSource.GetAccessTokenAsync(cancellationToken);
-            return await apiClient.GetSecretValueAsync(accessToken, reference, cancellationToken);
-        }
     }
 }

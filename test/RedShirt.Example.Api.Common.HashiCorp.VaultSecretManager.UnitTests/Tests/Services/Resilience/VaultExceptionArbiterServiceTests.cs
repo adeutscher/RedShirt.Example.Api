@@ -10,6 +10,64 @@ public class VaultExceptionArbiterServiceTests
     private readonly VaultExceptionArbiterService _arbiter = new();
 
     [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void ApiSecretManagerException_IsAlreadyHandled(bool isHandled, bool transient, bool expectRetry)
+    {
+        var report = _arbiter.GetReport(new ApiSecretManagerException("x")
+            {IsHandled = isHandled, CouldBeTransient = transient, CouldBeExternallySolvable = true});
+
+        Assert.True(report.AlreadyHandled);
+        Assert.True(report.IsExpected);
+        Assert.Equal(expectRetry, report.CouldBeTransient);
+        Assert.True(report.CouldBeExternallySolvable);
+    }
+
+    [Fact]
+    public void HttpRequestException_IsTransient()
+    {
+        var report = _arbiter.GetReport(new HttpRequestException("connection refused"));
+
+        Assert.True(report.IsExpected);
+        Assert.True(report.CouldBeTransient);
+    }
+
+    [Fact]
+    public void Null_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => _arbiter.GetReport(null!));
+    }
+
+    [Fact]
+    public void SingleInnerAggregate_IsUnwrapped()
+    {
+        var report = _arbiter.GetReport(
+            new AggregateException(new VaultApiException(HttpStatusCode.ServiceUnavailable, "sealed")));
+
+        Assert.True(report.IsExpected);
+        Assert.True(report.CouldBeTransient);
+    }
+
+    [Fact]
+    public void TaskCanceledException_IsTransient()
+    {
+        var report = _arbiter.GetReport(new TaskCanceledException("timeout"));
+
+        Assert.True(report.IsExpected);
+        Assert.True(report.CouldBeTransient);
+    }
+
+    [Fact]
+    public void UnknownException_IsUnexpected()
+    {
+        var report = _arbiter.GetReport(new InvalidOperationException());
+
+        Assert.False(report.IsExpected);
+        Assert.False(report.CouldBeTransient);
+    }
+
+    [Theory]
     [InlineData(400, true, false, false)]
     [InlineData(401, true, false, true)]
     [InlineData(403, true, false, true)]
@@ -38,63 +96,5 @@ public class VaultExceptionArbiterServiceTests
         var report = _arbiter.GetReport(new VaultApiException("no status"));
 
         Assert.False(report.IsExpected);
-    }
-
-    [Fact]
-    public void HttpRequestException_IsTransient()
-    {
-        var report = _arbiter.GetReport(new HttpRequestException("connection refused"));
-
-        Assert.True(report.IsExpected);
-        Assert.True(report.CouldBeTransient);
-    }
-
-    [Fact]
-    public void TaskCanceledException_IsTransient()
-    {
-        var report = _arbiter.GetReport(new TaskCanceledException("timeout"));
-
-        Assert.True(report.IsExpected);
-        Assert.True(report.CouldBeTransient);
-    }
-
-    [Fact]
-    public void UnknownException_IsUnexpected()
-    {
-        var report = _arbiter.GetReport(new InvalidOperationException());
-
-        Assert.False(report.IsExpected);
-        Assert.False(report.CouldBeTransient);
-    }
-
-    [Fact]
-    public void SingleInnerAggregate_IsUnwrapped()
-    {
-        var report = _arbiter.GetReport(
-            new AggregateException(new VaultApiException(HttpStatusCode.ServiceUnavailable, "sealed")));
-
-        Assert.True(report.IsExpected);
-        Assert.True(report.CouldBeTransient);
-    }
-
-    [Theory]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    public void ApiSecretManagerException_IsAlreadyHandled(bool isHandled, bool transient, bool expectRetry)
-    {
-        var report = _arbiter.GetReport(new ApiSecretManagerException("x")
-            {IsHandled = isHandled, CouldBeTransient = transient, CouldBeExternallySolvable = true});
-
-        Assert.True(report.AlreadyHandled);
-        Assert.True(report.IsExpected);
-        Assert.Equal(expectRetry, report.CouldBeTransient);
-        Assert.True(report.CouldBeExternallySolvable);
-    }
-
-    [Fact]
-    public void Null_Throws()
-    {
-        Assert.Throws<ArgumentNullException>(() => _arbiter.GetReport(null!));
     }
 }

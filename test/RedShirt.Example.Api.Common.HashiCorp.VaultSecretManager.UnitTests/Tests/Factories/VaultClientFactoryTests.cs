@@ -10,19 +10,6 @@ namespace RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.UnitTests.Tes
 public class VaultClientFactoryTests
 {
     [Fact]
-    public void Token_CreatesTokenAuth()
-    {
-        var auth = VaultClientFactory.CreateAuthMethodInfo(new VaultConfigurationModel
-        {
-            AuthMethod = VaultAuthMethod.Token,
-            Token = "t"
-        });
-
-        var token = Assert.IsType<TokenAuthMethodInfo>(auth);
-        Assert.Equal("t", token.VaultToken);
-    }
-
-    [Fact]
     public void AppRole_CreatesAppRoleAuthWithDefaultMount()
     {
         var auth = VaultClientFactory.CreateAuthMethodInfo(new VaultConfigurationModel
@@ -78,12 +65,26 @@ public class VaultClientFactoryTests
     public void CreateClient_BlankNamespace_IsNull()
     {
         var factory = new VaultClientFactory(
-            Options.Create(new VaultConfigurationModel {Address = "http://localhost:8200", Namespace = "", Token = "t"}),
+            Options.Create(new VaultConfigurationModel
+                {Address = "http://localhost:8200", Namespace = "", Token = "t"}),
             NullLogger<VaultClientFactory>.Instance);
 
         var client = factory.CreateClient();
 
         Assert.Null(client.Settings.Namespace);
         Assert.Null(client.Settings.VaultServiceTimeout);
+    }
+
+    [Fact]
+    public void Token_CreatesTokenAuth()
+    {
+        var auth = VaultClientFactory.CreateAuthMethodInfo(new VaultConfigurationModel
+        {
+            AuthMethod = VaultAuthMethod.Token,
+            Token = "t"
+        });
+
+        var token = Assert.IsType<TokenAuthMethodInfo>(auth);
+        Assert.Equal("t", token.VaultToken);
     }
 }

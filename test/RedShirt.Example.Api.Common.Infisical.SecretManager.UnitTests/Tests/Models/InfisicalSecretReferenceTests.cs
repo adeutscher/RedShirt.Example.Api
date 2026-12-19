@@ -6,20 +6,26 @@ namespace RedShirt.Example.Api.Common.Infisical.SecretManager.UnitTests.Tests.Mo
 public class InfisicalSecretReferenceTests
 {
     [Theory]
-    [InlineData("DB_PASSWORD", "/", "/", "DB_PASSWORD")]
-    [InlineData("DB_PASSWORD", "/api", "/api", "DB_PASSWORD")]
-    [InlineData("DB_PASSWORD", "api/", "/api", "DB_PASSWORD")]
-    [InlineData("database/DB_PASSWORD", "/api", "/api/database", "DB_PASSWORD")]
-    [InlineData("database/DB_PASSWORD", "/", "/database", "DB_PASSWORD")]
-    [InlineData("/redis/connection-string", "/api", "/redis", "connection-string")]
-    [InlineData("/TOP_LEVEL", "/api", "/", "TOP_LEVEL")]
-    [InlineData("//a/b.c", "/", "/a", "b.c")]
-    public void Parse_ValidKey_ResolvesFolderAndName(string key, string baseFolder, string folder, string name)
+    [InlineData(null, true)]
+    [InlineData("/", true)]
+    [InlineData("/api/v1", true)]
+    [InlineData("/api//v1", false)]
+    [InlineData("/api/../v1", false)]
+    [InlineData("/a b", false)]
+    public void IsValidFolder(string? folder, bool expected)
     {
-        var reference = InfisicalSecretReference.Parse(key, baseFolder);
+        Assert.Equal(expected, InfisicalSecretReference.IsValidFolder(folder));
+    }
 
-        Assert.Equal(folder, reference.Folder);
-        Assert.Equal(name, reference.Name);
+    [Theory]
+    [InlineData(null, "/")]
+    [InlineData("", "/")]
+    [InlineData("/", "/")]
+    [InlineData(" /api/v1/ ", "/api/v1")]
+    [InlineData("api", "/api")]
+    public void NormalizeFolder(string? folder, string expected)
+    {
+        Assert.Equal(expected, InfisicalSecretReference.NormalizeFolder(folder));
     }
 
     [Theory]
@@ -44,25 +50,19 @@ public class InfisicalSecretReferenceTests
     }
 
     [Theory]
-    [InlineData(null, "/")]
-    [InlineData("", "/")]
-    [InlineData("/", "/")]
-    [InlineData(" /api/v1/ ", "/api/v1")]
-    [InlineData("api", "/api")]
-    public void NormalizeFolder(string? folder, string expected)
+    [InlineData("DB_PASSWORD", "/", "/", "DB_PASSWORD")]
+    [InlineData("DB_PASSWORD", "/api", "/api", "DB_PASSWORD")]
+    [InlineData("DB_PASSWORD", "api/", "/api", "DB_PASSWORD")]
+    [InlineData("database/DB_PASSWORD", "/api", "/api/database", "DB_PASSWORD")]
+    [InlineData("database/DB_PASSWORD", "/", "/database", "DB_PASSWORD")]
+    [InlineData("/redis/connection-string", "/api", "/redis", "connection-string")]
+    [InlineData("/TOP_LEVEL", "/api", "/", "TOP_LEVEL")]
+    [InlineData("//a/b.c", "/", "/a", "b.c")]
+    public void Parse_ValidKey_ResolvesFolderAndName(string key, string baseFolder, string folder, string name)
     {
-        Assert.Equal(expected, InfisicalSecretReference.NormalizeFolder(folder));
-    }
+        var reference = InfisicalSecretReference.Parse(key, baseFolder);
 
-    [Theory]
-    [InlineData(null, true)]
-    [InlineData("/", true)]
-    [InlineData("/api/v1", true)]
-    [InlineData("/api//v1", false)]
-    [InlineData("/api/../v1", false)]
-    [InlineData("/a b", false)]
-    public void IsValidFolder(string? folder, bool expected)
-    {
-        Assert.Equal(expected, InfisicalSecretReference.IsValidFolder(folder));
+        Assert.Equal(folder, reference.Folder);
+        Assert.Equal(name, reference.Name);
     }
 }

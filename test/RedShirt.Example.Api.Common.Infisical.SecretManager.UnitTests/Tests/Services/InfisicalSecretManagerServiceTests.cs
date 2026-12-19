@@ -10,17 +10,6 @@ namespace RedShirt.Example.Api.Common.Infisical.SecretManager.UnitTests.Tests.Se
 
 public class InfisicalSecretManagerServiceTests
 {
-    private sealed class PassthroughRetryWrapper : IInfisicalRetryWrapperService
-    {
-        public int Calls { get; private set; }
-
-        public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> func, CancellationToken cancellationToken = default)
-        {
-            Calls++;
-            return func(cancellationToken);
-        }
-    }
-
     private readonly Mock<IInfisicalApiClient> _api = new(MockBehavior.Strict);
     private readonly PassthroughRetryWrapper _retry = new();
     private readonly Mock<IInfisicalAccessTokenSource> _tokens = new(MockBehavior.Strict);
@@ -29,6 +18,30 @@ public class InfisicalSecretManagerServiceTests
     {
         return new InfisicalSecretManagerService(_api.Object, _tokens.Object, _retry,
             Options.Create(new InfisicalConfigurationModel {SecretPath = secretPath}));
+    }
+
+    [Fact]
+    public async Task GetSecretAsync_InvalidKey_DoesNotCallInfisical()
+    {
+        await Assert.ThrowsAsync<ApiSecretManagerException>(() =>
+            CreateService().GetSecretAsync("a b", TestContext.Current.CancellationToken));
+
+        _api.VerifyNoOtherCalls();
+        _tokens.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task GetSecretAsync_NotFound_DoesNotReauthenticate()
+    {
+        _tokens.Setup(t => t.GetAccessTokenAsync(It.IsAny<CancellationToken>())).ReturnsAsync("tok");
+        _api.Setup(a => a.GetSecretValueAsync("tok", It.IsAny<InfisicalSecretReference>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("missing", null, HttpStatusCode.NotFound));
+
+        await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateService().GetSecretAsync("A", TestContext.Current.CancellationToken));
+
+        _tokens.Verify(t => t.Invalidate(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -43,6 +56,23 @@ public class InfisicalSecretManagerServiceTests
 
         Assert.Equal("v", result);
         Assert.Equal(1, _retry.Calls);
+    }
+
+    [Fact]
+    public async Task GetSecretAsync_UnauthorizedTwice_Throws()
+    {
+        _tokens.Setup(t => t.GetAccessTokenAsync(It.IsAny<CancellationToken>())).ReturnsAsync("tok");
+        _tokens.Setup(t => t.Invalidate("tok"));
+        _api.Setup(a => a.GetSecretValueAsync("tok", It.IsAny<InfisicalSecretReference>(),
+                It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new HttpRequestException("revoked", null, HttpStatusCode.Unauthorized));
+
+        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            CreateService().GetSecretAsync("A", TestContext.Current.CancellationToken));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, thrown.StatusCode);
+        _api.Verify(a => a.GetSecretValueAsync("tok", It.IsAny<InfisicalSecretReference>(),
+            It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -66,41 +96,10 @@ public class InfisicalSecretManagerServiceTests
     }
 
     [Fact]
-    public async Task GetSecretAsync_UnauthorizedTwice_Throws()
-    {
-        _tokens.Setup(t => t.GetAccessTokenAsync(It.IsAny<CancellationToken>())).ReturnsAsync("tok");
-        _tokens.Setup(t => t.Invalidate("tok"));
-        _api.Setup(a => a.GetSecretValueAsync("tok", It.IsAny<InfisicalSecretReference>(),
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("revoked", null, HttpStatusCode.Unauthorized));
-
-        var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
-            CreateService().GetSecretAsync("A", TestContext.Current.CancellationToken));
-
-        Assert.Equal(HttpStatusCode.Unauthorized, thrown.StatusCode);
-        _api.Verify(a => a.GetSecretValueAsync("tok", It.IsAny<InfisicalSecretReference>(),
-            It.IsAny<CancellationToken>()), Times.Exactly(2));
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_NotFound_DoesNotReauthenticate()
-    {
-        _tokens.Setup(t => t.GetAccessTokenAsync(It.IsAny<CancellationToken>())).ReturnsAsync("tok");
-        _api.Setup(a => a.GetSecretValueAsync("tok", It.IsAny<InfisicalSecretReference>(),
-                It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new HttpRequestException("missing", null, HttpStatusCode.NotFound));
-
-        await Assert.ThrowsAsync<HttpRequestException>(() =>
-            CreateService().GetSecretAsync("A", TestContext.Current.CancellationToken));
-
-        _tokens.Verify(t => t.Invalidate(It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetSecretAsync_InvalidKey_DoesNotCallInfisical()
+    public async Task GetSecretsAsync_AnyInvalidKey_FailsBeforeCallingInfisical()
     {
         await Assert.ThrowsAsync<ApiSecretManagerException>(() =>
-            CreateService().GetSecretAsync("a b", TestContext.Current.CancellationToken));
+            CreateService().GetSecretsAsync(["GOOD", "../BAD"], TestContext.Current.CancellationToken));
 
         _api.VerifyNoOtherCalls();
         _tokens.VerifyNoOtherCalls();
@@ -129,21 +128,22 @@ public class InfisicalSecretManagerServiceTests
     }
 
     [Fact]
-    public async Task GetSecretsAsync_AnyInvalidKey_FailsBeforeCallingInfisical()
-    {
-        await Assert.ThrowsAsync<ApiSecretManagerException>(() =>
-            CreateService().GetSecretsAsync(["GOOD", "../BAD"], TestContext.Current.CancellationToken));
-
-        _api.VerifyNoOtherCalls();
-        _tokens.VerifyNoOtherCalls();
-    }
-
-    [Fact]
     public async Task GetSecretsAsync_EmptyList_DoesNothing()
     {
         var result = await CreateService().GetSecretsAsync([], TestContext.Current.CancellationToken);
 
         Assert.Empty(result);
         _api.VerifyNoOtherCalls();
+    }
+
+    private sealed class PassthroughRetryWrapper : IInfisicalRetryWrapperService
+    {
+        public int Calls { get; private set; }
+
+        public Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> func, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return func(cancellationToken);
+        }
     }
 }

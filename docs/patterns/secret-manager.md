@@ -18,7 +18,7 @@ Pick one in `src/RedShirt.Example.Api/Extensions/ServiceCollectionExtensions.cs`
 `AddSecretManager*` call for one of the commented-out alternatives, and add that project's `Extensions` using.
 
 | Secret manager  | Registration                    | Configuration section          | Example key                     |
-| --------------- | ------------------------------- | ------------------------------ | ------------------------------- |
+|-----------------|---------------------------------|--------------------------------|---------------------------------|
 | AWS SSM         | `AddSecretManagerSsm`           | (AWS SDK defaults)             | `/redis/connection-string`      |
 | Azure Key Vault | `AddSecretManagerAzureKeyVault` | `Common:Secrets:AzureKeyVault` | `redis-connection-string`       |
 | Docker Secrets  | `AddSecretManagerDocker`        | `Common:Secrets:Docker`        | `redis-connection-string`       |
@@ -102,7 +102,7 @@ vault kv put -mount=secret redis/connection-string value="redis:6379"
 ### Vault configuration
 
 | Environment variable                            | Default    | Notes                                         |
-| ----------------------------------------------- | ---------- | --------------------------------------------- |
+|-------------------------------------------------|------------|-----------------------------------------------|
 | `COMMON__SECRETS__VAULT__ADDRESS`               | (required) | For example `https://vault.example.com:8200`. |
 | `COMMON__SECRETS__VAULT__NAMESPACE`             | (none)     | Vault Enterprise or HCP Vault namespace.      |
 | `COMMON__SECRETS__VAULT__AUTH_METHOD`           | `Token`    | `Token` or `AppRole`.                         |
@@ -131,7 +131,7 @@ Like the SSM secret manager, requests go through a retry wrapper (3 retries with
 classified into `ApiSecretManagerException`:
 
 | Vault response                     | Retried | Externally solvable |
-| ---------------------------------- | ------- | ------------------- |
+|------------------------------------|---------|---------------------|
 | 400                                | No      | No                  |
 | 401, 403, 404                      | No      | Yes                 |
 | 412, 429, 473, 5xx                 | Yes     | Yes                 |
@@ -265,7 +265,7 @@ later SDK release fixes these, switching would only touch `InfisicalApiClient`.
 A key is a secret name, optionally preceded by folders.
 
 | Key                        | `SECRET_PATH` | Folder read     | Secret name         |
-| -------------------------- | ------------- | --------------- | ------------------- |
+|----------------------------|---------------|-----------------|---------------------|
 | `DB_PASSWORD`              | `/api`        | `/api`          | `DB_PASSWORD`       |
 | `database/DB_PASSWORD`     | `/api`        | `/api/database` | `DB_PASSWORD`       |
 | `/redis/connection-string` | `/api`        | `/redis`        | `connection-string` |
@@ -277,7 +277,7 @@ A key is a secret name, optionally preceded by folders.
 ### Infisical configuration
 
 | Environment variable                                   | Default                     | Notes                         |
-| ------------------------------------------------------ | --------------------------- | ----------------------------- |
+|--------------------------------------------------------|-----------------------------|-------------------------------|
 | `COMMON__SECRETS__INFISICAL__SITE_URL`                 | `https://app.infisical.com` | EU, or a self-hosted address. |
 | `COMMON__SECRETS__INFISICAL__PROJECT_ID`               | (required)                  | From the project settings.    |
 | `COMMON__SECRETS__INFISICAL__ENVIRONMENT`              | (required)                  | Slug: `dev`, `prod`, etc      |
@@ -306,7 +306,7 @@ to only the environments and folders the API needs.
 ### Infisical failure handling
 
 | Infisical response             | Retried | Externally solvable          |
-| ------------------------------ | ------- | ---------------------------- |
+|--------------------------------|---------|------------------------------|
 | 400 and other 4xx              | No      | No                           |
 | 401 (after re-login), 403, 404 | No      | Yes                          |
 | 408, 429, 5xx                  | Yes     | Yes                          |

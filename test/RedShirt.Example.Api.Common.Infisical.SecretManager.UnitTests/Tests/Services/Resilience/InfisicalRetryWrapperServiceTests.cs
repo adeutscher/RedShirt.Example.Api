@@ -75,7 +75,8 @@ public class InfisicalRetryWrapperServiceTests
 
         var sleep = CreateSleepService();
         var wrapper =
-            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance, sleep.Object);
+            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance,
+                sleep.Object);
 
         var thrown = await Assert.ThrowsAsync<ApiSecretManagerException>(() =>
             wrapper.RunAsync<string>(_ => throw inner, TestContext.Current.CancellationToken));
@@ -94,7 +95,8 @@ public class InfisicalRetryWrapperServiceTests
 
         var sleep = CreateSleepService();
         var wrapper =
-            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance, sleep.Object);
+            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance,
+                sleep.Object);
 
         var thrown = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             wrapper.RunAsync<string>(_ => throw inner, TestContext.Current.CancellationToken));
@@ -108,7 +110,8 @@ public class InfisicalRetryWrapperServiceTests
         var arbiter = new Mock<IInfisicalExceptionArbiterService>(MockBehavior.Strict);
         var sleep = CreateSleepService();
         var wrapper =
-            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance, sleep.Object);
+            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance,
+                sleep.Object);
 
         var result = await wrapper.RunAsync(_ => Task.FromResult("secret"), TestContext.Current.CancellationToken);
 
@@ -127,7 +130,8 @@ public class InfisicalRetryWrapperServiceTests
 
         var sleep = CreateSleepService();
         var wrapper =
-            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance, sleep.Object);
+            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance,
+                sleep.Object);
 
         var thrown = await Assert.ThrowsAsync<ApiSecretManagerException>(() => wrapper.RunAsync<string>(
             _ =>
@@ -157,7 +161,8 @@ public class InfisicalRetryWrapperServiceTests
 
         var sleep = CreateSleepService(delays);
         var wrapper =
-            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance, sleep.Object);
+            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance,
+                sleep.Object);
 
         var thrown = await Assert.ThrowsAsync<ApiSecretManagerException>(() => wrapper.RunAsync<string>(
             _ =>
@@ -188,7 +193,8 @@ public class InfisicalRetryWrapperServiceTests
 
         var sleep = CreateSleepService(delays);
         var wrapper =
-            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance, sleep.Object);
+            new InfisicalRetryWrapperService(arbiter.Object, NullLogger<InfisicalRetryWrapperService>.Instance,
+                sleep.Object);
 
         var result = await wrapper.RunAsync(
             _ =>

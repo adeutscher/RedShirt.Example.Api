@@ -6,13 +6,15 @@ using RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.Extensions;
 using RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.Models;
 using RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.Services;
 using RedShirt.Example.Api.Common.SecretManagers.Core.Services;
+using ServiceCollectionExtensions =
+    RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.Extensions.ServiceCollectionExtensions;
 
 namespace RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.UnitTests.Tests.Extensions;
 
 public class ServiceCollectionExtensionsTests
 {
     private const string Section =
-        VaultSecretManager.Extensions.ServiceCollectionExtensions.ConfigurationSectionName;
+        ServiceCollectionExtensions.ConfigurationSectionName;
 
     private static ServiceProvider BuildProvider(Dictionary<string, string?> values)
     {
@@ -25,18 +27,6 @@ public class ServiceCollectionExtensionsTests
             .AddCommonServices()
             .AddSecretManagerVault(configuration)
             .BuildServiceProvider();
-    }
-
-    [Fact]
-    public void Token_ResolvesSecretManager()
-    {
-        using var provider = BuildProvider(new Dictionary<string, string?>
-        {
-            [$"{Section}:Address"] = "https://vault.example.com:8200",
-            [$"{Section}:Token"] = "t"
-        });
-
-        Assert.IsType<VaultSecretManagerService>(provider.GetRequiredService<ISecretManagerService>());
     }
 
     [Fact]
@@ -105,5 +95,17 @@ public class ServiceCollectionExtensionsTests
         var thrown = Assert.Throws<OptionsValidationException>(() =>
             provider.GetRequiredService<IOptions<VaultConfigurationModel>>().Value);
         Assert.Contains("TimeoutSeconds", thrown.Message);
+    }
+
+    [Fact]
+    public void Token_ResolvesSecretManager()
+    {
+        using var provider = BuildProvider(new Dictionary<string, string?>
+        {
+            [$"{Section}:Address"] = "https://vault.example.com:8200",
+            [$"{Section}:Token"] = "t"
+        });
+
+        Assert.IsType<VaultSecretManagerService>(provider.GetRequiredService<ISecretManagerService>());
     }
 }

@@ -30,6 +30,19 @@ internal sealed class InfisicalAccessTokenSource(IInfisicalApiClient apiClient, 
     private readonly SemaphoreSlim _loginLock = new(1, 1);
     private volatile CachedToken? _current;
 
+    private bool TryGetCurrent(out string token)
+    {
+        var current = _current;
+        if (current is not null && timeProvider.GetUtcNow() < current.RefreshAt)
+        {
+            token = current.Value;
+            return true;
+        }
+
+        token = string.Empty;
+        return false;
+    }
+
     public void Dispose()
     {
         _loginLock.Dispose();
@@ -71,19 +84,6 @@ internal sealed class InfisicalAccessTokenSource(IInfisicalApiClient apiClient, 
         {
             Interlocked.CompareExchange(ref _current, null, current);
         }
-    }
-
-    private bool TryGetCurrent(out string token)
-    {
-        var current = _current;
-        if (current is not null && timeProvider.GetUtcNow() < current.RefreshAt)
-        {
-            token = current.Value;
-            return true;
-        }
-
-        token = string.Empty;
-        return false;
     }
 
     private sealed record CachedToken(string Value, DateTimeOffset RefreshAt);

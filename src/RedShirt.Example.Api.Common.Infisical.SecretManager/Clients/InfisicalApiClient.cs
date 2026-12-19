@@ -3,21 +3,12 @@ using Microsoft.Extensions.Options;
 using RedShirt.Example.Api.Common.Infisical.SecretManager.Models;
 using RedShirt.Example.Api.Common.Infisical.SecretManager.Models.Api;
 using System.Net.Http.Headers;
-using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace RedShirt.Example.Api.Common.Infisical.SecretManager.Clients;
 
 internal interface IInfisicalApiClient
 {
-    /// <summary>
-    ///     Log in with Universal Auth.
-    /// </summary>
-    /// <exception cref="HttpRequestException">
-    ///     Non-success response, with <see cref="HttpRequestException.StatusCode" /> set, or a network failure.
-    /// </exception>
-    Task<InfisicalUniversalAuthLoginResponse> LoginAsync(CancellationToken cancellationToken = default);
-
     /// <summary>
     ///     Read one secret's value.
     /// </summary>
@@ -26,6 +17,14 @@ internal interface IInfisicalApiClient
     /// </exception>
     Task<string> GetSecretValueAsync(string accessToken, InfisicalSecretReference reference,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Log in with Universal Auth.
+    /// </summary>
+    /// <exception cref="HttpRequestException">
+    ///     Non-success response, with <see cref="HttpRequestException.StatusCode" /> set, or a network failure.
+    /// </exception>
+    Task<InfisicalUniversalAuthLoginResponse> LoginAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -47,6 +46,52 @@ internal sealed class InfisicalApiClient : IInfisicalApiClient
 
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly IOptions<InfisicalConfigurationModel> _options;
+
+    private HttpClient CreateClient()
+    {
+        return _httpClientFactory.CreateClient(HttpClientName);
+    }
+
+    private static string Pair(string name, string? value)
+    {
+        return $"{name}={Uri.EscapeDataString(value ?? string.Empty)}";
+    }
+
+    /// <summary>
+    ///     Throw <see cref="HttpRequestException" /> with the status code for a non-success response.
+    ///     The request body (which can hold the client secret) is never part of the message.
+    /// </summary>
+    private static async Task ThrowIfFailedAsync(HttpResponseMessage response, string operation,
+        CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        string? detail = null;
+        try
+        {
+            var error = await response.Content.ReadFromJsonAsync<InfisicalErrorResponse>(cancellationToken);
+            detail = error?.Message;
+        }
+        catch (Exception exception) when (exception is JsonException or NotSupportedException)
+        {
+            // Not a JSON error body (a proxy's HTML page, for example). The status code is enough.
+        }
+
+        if (detail is {Length: > MaxErrorDetailLength})
+        {
+            detail = detail[..MaxErrorDetailLength];
+        }
+
+        var status = (int) response.StatusCode;
+        var message = string.IsNullOrWhiteSpace(detail)
+            ? $"Infisical {operation} failed with HTTP {status} ({response.StatusCode})."
+            : $"Infisical {operation} failed with HTTP {status} ({response.StatusCode}): {detail}";
+
+        throw new HttpRequestException(message, null, response.StatusCode);
+    }
 
     public InfisicalApiClient(IHttpClientFactory httpClientFactory,
         IOptions<InfisicalConfigurationModel> options,
@@ -108,51 +153,5 @@ internal sealed class InfisicalApiClient : IInfisicalApiClient
         var body = await response.Content.ReadFromJsonAsync<InfisicalGetSecretResponse>(cancellationToken);
         return body?.Secret?.SecretValue
                ?? throw new JsonException("Infisical secret response had no secret value.");
-    }
-
-    private HttpClient CreateClient()
-    {
-        return _httpClientFactory.CreateClient(HttpClientName);
-    }
-
-    private static string Pair(string name, string? value)
-    {
-        return $"{name}={Uri.EscapeDataString(value ?? string.Empty)}";
-    }
-
-    /// <summary>
-    ///     Throw <see cref="HttpRequestException" /> with the status code for a non-success response.
-    ///     The request body (which can hold the client secret) is never part of the message.
-    /// </summary>
-    private static async Task ThrowIfFailedAsync(HttpResponseMessage response, string operation,
-        CancellationToken cancellationToken)
-    {
-        if (response.IsSuccessStatusCode)
-        {
-            return;
-        }
-
-        string? detail = null;
-        try
-        {
-            var error = await response.Content.ReadFromJsonAsync<InfisicalErrorResponse>(cancellationToken);
-            detail = error?.Message;
-        }
-        catch (Exception exception) when (exception is JsonException or NotSupportedException)
-        {
-            // Not a JSON error body (a proxy's HTML page, for example). The status code is enough.
-        }
-
-        if (detail is {Length: > MaxErrorDetailLength})
-        {
-            detail = detail[..MaxErrorDetailLength];
-        }
-
-        var status = (int) response.StatusCode;
-        var message = string.IsNullOrWhiteSpace(detail)
-            ? $"Infisical {operation} failed with HTTP {status} ({response.StatusCode})."
-            : $"Infisical {operation} failed with HTTP {status} ({response.StatusCode}): {detail}";
-
-        throw new HttpRequestException(message, null, response.StatusCode);
     }
 }

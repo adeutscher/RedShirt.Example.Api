@@ -10,6 +10,29 @@ public class InfisicalExceptionArbiterServiceTests
     private readonly InfisicalExceptionArbiterService _arbiter = new();
 
     [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void ApiSecretManagerException_IsAlreadyHandled(bool isHandled, bool transient, bool expectRetry)
+    {
+        var report = _arbiter.GetReport(new ApiSecretManagerException("x")
+            {IsHandled = isHandled, CouldBeTransient = transient, CouldBeExternallySolvable = false});
+
+        Assert.True(report.AlreadyHandled);
+        Assert.Equal(expectRetry, report.CouldBeTransient);
+        Assert.False(report.CouldBeExternallySolvable);
+    }
+
+    [Fact]
+    public void HttpRequestException_WithoutStatus_IsTransient()
+    {
+        var report = _arbiter.GetReport(new HttpRequestException("connection refused"));
+
+        Assert.True(report.IsExpected);
+        Assert.True(report.CouldBeTransient);
+    }
+
+    [Theory]
     [InlineData(400, false, false)]
     [InlineData(401, false, true)]
     [InlineData(403, false, true)]
@@ -32,28 +55,17 @@ public class InfisicalExceptionArbiterServiceTests
     }
 
     [Fact]
-    public void HttpRequestException_WithoutStatus_IsTransient()
-    {
-        var report = _arbiter.GetReport(new HttpRequestException("connection refused"));
-
-        Assert.True(report.IsExpected);
-        Assert.True(report.CouldBeTransient);
-    }
-
-    [Fact]
-    public void TaskCanceledException_IsTransient()
-    {
-        var report = _arbiter.GetReport(new TaskCanceledException("timeout"));
-
-        Assert.True(report.CouldBeTransient);
-    }
-
-    [Fact]
     public void JsonException_IsUnexpected()
     {
         var report = _arbiter.GetReport(new JsonException("bad body"));
 
         Assert.False(report.IsExpected);
+    }
+
+    [Fact]
+    public void Null_Throws()
+    {
+        Assert.Throws<ArgumentNullException>(() => _arbiter.GetReport(null!));
     }
 
     [Fact]
@@ -66,23 +78,11 @@ public class InfisicalExceptionArbiterServiceTests
         Assert.False(report.CouldBeTransient);
     }
 
-    [Theory]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    public void ApiSecretManagerException_IsAlreadyHandled(bool isHandled, bool transient, bool expectRetry)
-    {
-        var report = _arbiter.GetReport(new ApiSecretManagerException("x")
-            {IsHandled = isHandled, CouldBeTransient = transient, CouldBeExternallySolvable = false});
-
-        Assert.True(report.AlreadyHandled);
-        Assert.Equal(expectRetry, report.CouldBeTransient);
-        Assert.False(report.CouldBeExternallySolvable);
-    }
-
     [Fact]
-    public void Null_Throws()
+    public void TaskCanceledException_IsTransient()
     {
-        Assert.Throws<ArgumentNullException>(() => _arbiter.GetReport(null!));
+        var report = _arbiter.GetReport(new TaskCanceledException("timeout"));
+
+        Assert.True(report.CouldBeTransient);
     }
 }

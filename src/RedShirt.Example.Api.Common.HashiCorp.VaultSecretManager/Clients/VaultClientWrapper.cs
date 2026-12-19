@@ -27,6 +27,15 @@ internal sealed class VaultClientWrapper(
     IOptions<VaultConfigurationModel> options,
     ILogger<VaultClientWrapper> logger) : IVaultClientWrapper
 {
+    private async Task<IDictionary<string, object>> ReadAsync(string path, CancellationToken cancellationToken)
+    {
+        var secret = await client.V1.Secrets.KeyValue.V2
+            .ReadSecretAsync(path, null, options.Value.EffectiveKeyValueMountPoint)
+            .WaitAsync(cancellationToken);
+
+        return secret.Data.Data;
+    }
+
     public async Task<IDictionary<string, object>> ReadKeyValueV2SecretAsync(string path,
         CancellationToken cancellationToken = default)
     {
@@ -46,14 +55,5 @@ internal sealed class VaultClientWrapper(
             client.V1.Auth.ResetVaultToken();
             return await ReadAsync(path, cancellationToken);
         }
-    }
-
-    private async Task<IDictionary<string, object>> ReadAsync(string path, CancellationToken cancellationToken)
-    {
-        var secret = await client.V1.Secrets.KeyValue.V2
-            .ReadSecretAsync(path, null, options.Value.EffectiveKeyValueMountPoint, null)
-            .WaitAsync(cancellationToken);
-
-        return secret.Data.Data;
     }
 }

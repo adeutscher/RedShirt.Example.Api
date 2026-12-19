@@ -65,13 +65,6 @@ public sealed class InfisicalConfigurationModel
 
     public string EffectiveSecretPath => InfisicalSecretReference.NormalizeFolder(SecretPath);
 
-    internal static bool HasValidSiteUrl(InfisicalConfigurationModel model)
-    {
-        var url = string.IsNullOrWhiteSpace(model.SiteUrl) ? DefaultSiteUrl : model.SiteUrl.Trim();
-        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
-               && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
-    }
-
     internal static bool HasRequiredValues(InfisicalConfigurationModel model)
     {
         return !string.IsNullOrWhiteSpace(model.ProjectId)
@@ -83,6 +76,13 @@ public sealed class InfisicalConfigurationModel
     internal static bool HasValidSecretPath(InfisicalConfigurationModel model)
     {
         return InfisicalSecretReference.IsValidFolder(model.SecretPath);
+    }
+
+    internal static bool HasValidSiteUrl(InfisicalConfigurationModel model)
+    {
+        var url = string.IsNullOrWhiteSpace(model.SiteUrl) ? DefaultSiteUrl : model.SiteUrl.Trim();
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri)
+               && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
     }
 
     internal static bool HasValidTimeout(InfisicalConfigurationModel model)

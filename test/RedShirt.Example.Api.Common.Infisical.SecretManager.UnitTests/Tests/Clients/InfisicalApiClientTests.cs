@@ -32,25 +32,6 @@ public class InfisicalApiClientTests
     public class LoginAsync
     {
         [Fact]
-        public async Task PostsCredentialsAndReturnsToken()
-        {
-            var handler = new StubHttpMessageHandler()
-                .Respond(HttpStatusCode.OK, """{"accessToken":"tok","expiresIn":7200,"tokenType":"Bearer"}""");
-
-            var result = await CreateClient(handler).LoginAsync(TestContext.Current.CancellationToken);
-
-            Assert.Equal("tok", result.AccessToken);
-            Assert.Equal(7200, result.ExpiresIn);
-            var (request, body) = Assert.Single(handler.Requests);
-            Assert.Equal(HttpMethod.Post, request.Method);
-            Assert.Equal("https://infisical.example.com/base/api/v1/auth/universal-auth/login",
-                request.RequestUri!.ToString());
-            using var json = JsonDocument.Parse(body!);
-            Assert.Equal("id", json.RootElement.GetProperty("clientId").GetString());
-            Assert.Equal("super-secret", json.RootElement.GetProperty("clientSecret").GetString());
-        }
-
-        [Fact]
         public async Task Failure_ThrowsWithStatusAndWithoutClientSecret()
         {
             var handler = new StubHttpMessageHandler()
@@ -72,28 +53,44 @@ public class InfisicalApiClientTests
             await Assert.ThrowsAsync<JsonException>(() =>
                 CreateClient(handler).LoginAsync(TestContext.Current.CancellationToken));
         }
+
+        [Fact]
+        public async Task PostsCredentialsAndReturnsToken()
+        {
+            var handler = new StubHttpMessageHandler()
+                .Respond(HttpStatusCode.OK, """{"accessToken":"tok","expiresIn":7200,"tokenType":"Bearer"}""");
+
+            var result = await CreateClient(handler).LoginAsync(TestContext.Current.CancellationToken);
+
+            Assert.Equal("tok", result.AccessToken);
+            Assert.Equal(7200, result.ExpiresIn);
+            var (request, body) = Assert.Single(handler.Requests);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("https://infisical.example.com/base/api/v1/auth/universal-auth/login",
+                request.RequestUri!.ToString());
+            using var json = JsonDocument.Parse(body!);
+            Assert.Equal("id", json.RootElement.GetProperty("clientId").GetString());
+            Assert.Equal("super-secret", json.RootElement.GetProperty("clientSecret").GetString());
+        }
     }
 
     public class GetSecretValueAsync
     {
-        [Fact]
-        public async Task SendsBearerTokenAndQuery()
+        [Theory]
+        [InlineData(HttpStatusCode.NotFound)]
+        [InlineData(HttpStatusCode.Forbidden)]
+        [InlineData(HttpStatusCode.ServiceUnavailable)]
+        public async Task Failure_ThrowsWithStatus(HttpStatusCode status)
         {
-            var handler = new StubHttpMessageHandler()
-                .Respond(HttpStatusCode.OK, """{"secret":{"secretKey":"DB PASS","secretValue":"v"}}""");
+            var handler = new StubHttpMessageHandler().Respond(status, "<html>gateway</html>", "text/html");
 
-            var result = await CreateClient(handler).GetSecretValueAsync("tok",
-                new InfisicalSecretReference("/api/db", "DB.PASS"), TestContext.Current.CancellationToken);
+            var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
+                CreateClient(handler).GetSecretValueAsync("tok", new InfisicalSecretReference("/", "A"),
+                    TestContext.Current.CancellationToken));
 
-            Assert.Equal("v", result);
-            var (request, _) = Assert.Single(handler.Requests);
-            Assert.Equal(HttpMethod.Get, request.Method);
-            Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
-            Assert.Equal("tok", request.Headers.Authorization.Parameter);
-            Assert.Equal("/base/api/v3/secrets/raw/DB.PASS", request.RequestUri!.AbsolutePath);
-            Assert.Equal(
-                "?workspaceId=proj&environment=dev&secretPath=%2Fapi%2Fdb&expandSecretReferences=true&include_imports=true",
-                request.RequestUri.Query);
+            Assert.Equal(status, thrown.StatusCode);
+            Assert.Contains(((int) status).ToString(), thrown.Message);
+            Assert.DoesNotContain("tok", thrown.Message);
         }
 
         [Fact]
@@ -120,23 +117,6 @@ public class InfisicalApiClientTests
             Assert.Contains("include_imports=false", uri.Query);
         }
 
-        [Theory]
-        [InlineData(HttpStatusCode.NotFound)]
-        [InlineData(HttpStatusCode.Forbidden)]
-        [InlineData(HttpStatusCode.ServiceUnavailable)]
-        public async Task Failure_ThrowsWithStatus(HttpStatusCode status)
-        {
-            var handler = new StubHttpMessageHandler().Respond(status, "<html>gateway</html>", "text/html");
-
-            var thrown = await Assert.ThrowsAsync<HttpRequestException>(() =>
-                CreateClient(handler).GetSecretValueAsync("tok", new InfisicalSecretReference("/", "A"),
-                    TestContext.Current.CancellationToken));
-
-            Assert.Equal(status, thrown.StatusCode);
-            Assert.Contains(((int) status).ToString(), thrown.Message);
-            Assert.DoesNotContain("tok", thrown.Message);
-        }
-
         [Fact]
         public async Task LongErrorMessage_IsTruncated()
         {
@@ -160,6 +140,26 @@ public class InfisicalApiClientTests
             await Assert.ThrowsAsync<JsonException>(() =>
                 CreateClient(handler).GetSecretValueAsync("tok", new InfisicalSecretReference("/", "A"),
                     TestContext.Current.CancellationToken));
+        }
+
+        [Fact]
+        public async Task SendsBearerTokenAndQuery()
+        {
+            var handler = new StubHttpMessageHandler()
+                .Respond(HttpStatusCode.OK, """{"secret":{"secretKey":"DB PASS","secretValue":"v"}}""");
+
+            var result = await CreateClient(handler).GetSecretValueAsync("tok",
+                new InfisicalSecretReference("/api/db", "DB.PASS"), TestContext.Current.CancellationToken);
+
+            Assert.Equal("v", result);
+            var (request, _) = Assert.Single(handler.Requests);
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("Bearer", request.Headers.Authorization!.Scheme);
+            Assert.Equal("tok", request.Headers.Authorization.Parameter);
+            Assert.Equal("/base/api/v3/secrets/raw/DB.PASS", request.RequestUri!.AbsolutePath);
+            Assert.Equal(
+                "?workspaceId=proj&environment=dev&secretPath=%2Fapi%2Fdb&expandSecretReferences=true&include_imports=true",
+                request.RequestUri.Query);
         }
     }
 }

@@ -7,9 +7,11 @@ namespace RedShirt.Example.Api.Common.Infisical.SecretManager.Models.Api;
 /// </summary>
 internal sealed class InfisicalUniversalAuthLoginRequest
 {
-    [JsonPropertyName("clientId")] public required string ClientId { get; init; }
+    [JsonPropertyName("clientId")]
+    public required string ClientId { get; init; }
 
-    [JsonPropertyName("clientSecret")] public required string ClientSecret { get; init; }
+    [JsonPropertyName("clientSecret")]
+    public required string ClientSecret { get; init; }
 }
 
 /// <summary>
@@ -17,7 +19,8 @@ internal sealed class InfisicalUniversalAuthLoginRequest
 /// </summary>
 internal sealed class InfisicalUniversalAuthLoginResponse
 {
-    [JsonPropertyName("accessToken")] public string? AccessToken { get; init; }
+    [JsonPropertyName("accessToken")]
+    public string? AccessToken { get; init; }
 
     /// <summary>
     ///     Seconds until the access token expires.
@@ -31,14 +34,17 @@ internal sealed class InfisicalUniversalAuthLoginResponse
 /// </summary>
 internal sealed class InfisicalGetSecretResponse
 {
-    [JsonPropertyName("secret")] public InfisicalSecret? Secret { get; init; }
+    [JsonPropertyName("secret")]
+    public InfisicalSecret? Secret { get; init; }
 }
 
 internal sealed class InfisicalSecret
 {
-    [JsonPropertyName("secretKey")] public string? SecretKey { get; init; }
+    [JsonPropertyName("secretKey")]
+    public string? SecretKey { get; init; }
 
-    [JsonPropertyName("secretValue")] public string? SecretValue { get; init; }
+    [JsonPropertyName("secretValue")]
+    public string? SecretValue { get; init; }
 }
 
 /// <summary>
@@ -46,5 +52,6 @@ internal sealed class InfisicalSecret
 /// </summary>
 internal sealed class InfisicalErrorResponse
 {
-    [JsonPropertyName("message")] public string? Message { get; init; }
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
 }

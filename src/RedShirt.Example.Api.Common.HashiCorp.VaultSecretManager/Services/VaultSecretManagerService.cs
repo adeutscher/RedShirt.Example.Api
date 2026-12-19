@@ -20,6 +20,36 @@ internal sealed class VaultSecretManagerService(
     IVaultRetryWrapperService retryWrapperService,
     IOptions<VaultConfigurationModel> options) : ISecretManagerService
 {
+    private static string ExtractField(VaultSecretReference reference, IDictionary<string, object> data)
+    {
+        if (!data.TryGetValue(reference.Field, out var value) || value is null)
+        {
+            throw new ApiSecretManagerException(
+                $"Vault secret '{reference.Path}' has no field '{reference.Field}'")
+            {
+                CouldBeTransient = false,
+                IsHandled = false,
+                CouldBeExternallySolvable = true
+            };
+        }
+
+        return value switch
+        {
+            string text => text,
+            JsonElement {ValueKind: JsonValueKind.String} element => element.GetString()!,
+            JsonElement {ValueKind: JsonValueKind.Null} => throw new ApiSecretManagerException(
+                $"Vault secret '{reference.Path}' has a null field '{reference.Field}'")
+            {
+                CouldBeTransient = false,
+                IsHandled = false,
+                CouldBeExternallySolvable = true
+            },
+            // Numbers, booleans, objects and arrays come back as their JSON text.
+            JsonElement element => element.GetRawText(),
+            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty
+        };
+    }
+
     public async Task<string> GetSecretAsync(string key, CancellationToken cancellationToken = default)
     {
         var reference = VaultSecretReference.Parse(key, options.Value.EffectiveDefaultField);
@@ -57,35 +87,5 @@ internal sealed class VaultSecretManagerService(
         }
 
         return result;
-    }
-
-    private static string ExtractField(VaultSecretReference reference, IDictionary<string, object> data)
-    {
-        if (!data.TryGetValue(reference.Field, out var value) || value is null)
-        {
-            throw new ApiSecretManagerException(
-                $"Vault secret '{reference.Path}' has no field '{reference.Field}'")
-            {
-                CouldBeTransient = false,
-                IsHandled = false,
-                CouldBeExternallySolvable = true
-            };
-        }
-
-        return value switch
-        {
-            string text => text,
-            JsonElement {ValueKind: JsonValueKind.String} element => element.GetString()!,
-            JsonElement {ValueKind: JsonValueKind.Null} => throw new ApiSecretManagerException(
-                $"Vault secret '{reference.Path}' has a null field '{reference.Field}'")
-            {
-                CouldBeTransient = false,
-                IsHandled = false,
-                CouldBeExternallySolvable = true
-            },
-            // Numbers, booleans, objects and arrays come back as their JSON text.
-            JsonElement element => element.GetRawText(),
-            _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty
-        };
     }
 }

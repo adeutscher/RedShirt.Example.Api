@@ -6,29 +6,6 @@ namespace RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.UnitTests.Tes
 public class VaultSecretReferenceTests
 {
     [Theory]
-    [InlineData("app/db#password", "app/db", "password")]
-    [InlineData("/app/db#password", "app/db", "password")]
-    [InlineData("//app/db#password", "app/db", "password")]
-    [InlineData("/redis/connection-string", "redis/connection-string", "value")]
-    [InlineData("single", "single", "value")]
-    [InlineData("a.b/c_d-e#f.g_h-i", "a.b/c_d-e", "f.g_h-i")]
-    public void Parse_ValidKey_SplitsPathAndField(string key, string expectedPath, string expectedField)
-    {
-        var reference = VaultSecretReference.Parse(key, "value");
-
-        Assert.Equal(expectedPath, reference.Path);
-        Assert.Equal(expectedField, reference.Field);
-    }
-
-    [Fact]
-    public void Parse_NoField_UsesDefaultField()
-    {
-        var reference = VaultSecretReference.Parse("app/db", "password");
-
-        Assert.Equal("password", reference.Field);
-    }
-
-    [Theory]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("/")]
@@ -52,8 +29,31 @@ public class VaultSecretReferenceTests
     }
 
     [Fact]
+    public void Parse_NoField_UsesDefaultField()
+    {
+        var reference = VaultSecretReference.Parse("app/db", "password");
+
+        Assert.Equal("password", reference.Field);
+    }
+
+    [Fact]
     public void Parse_NullKey_Throws()
     {
         Assert.Throws<ApiSecretManagerException>(() => VaultSecretReference.Parse(null!, "value"));
+    }
+
+    [Theory]
+    [InlineData("app/db#password", "app/db", "password")]
+    [InlineData("/app/db#password", "app/db", "password")]
+    [InlineData("//app/db#password", "app/db", "password")]
+    [InlineData("/redis/connection-string", "redis/connection-string", "value")]
+    [InlineData("single", "single", "value")]
+    [InlineData("a.b/c_d-e#f.g_h-i", "a.b/c_d-e", "f.g_h-i")]
+    public void Parse_ValidKey_SplitsPathAndField(string key, string expectedPath, string expectedField)
+    {
+        var reference = VaultSecretReference.Parse(key, "value");
+
+        Assert.Equal(expectedPath, reference.Path);
+        Assert.Equal(expectedField, reference.Field);
     }
 }

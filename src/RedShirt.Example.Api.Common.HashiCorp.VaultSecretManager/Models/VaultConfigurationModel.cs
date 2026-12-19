@@ -71,12 +71,6 @@ public sealed class VaultConfigurationModel
 
     public bool CanReauthenticate => AuthMethod != VaultAuthMethod.Token;
 
-    internal static bool HasValidAddress(VaultConfigurationModel model)
-    {
-        return Uri.TryCreate(model.Address, UriKind.Absolute, out var uri)
-               && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
-    }
-
     internal static bool HasCredentialsForAuthMethod(VaultConfigurationModel model)
     {
         return model.AuthMethod switch
@@ -85,6 +79,12 @@ public sealed class VaultConfigurationModel
             VaultAuthMethod.AppRole => !string.IsNullOrWhiteSpace(model.AppRoleRoleId),
             _ => false
         };
+    }
+
+    internal static bool HasValidAddress(VaultConfigurationModel model)
+    {
+        return Uri.TryCreate(model.Address, UriKind.Absolute, out var uri)
+               && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);
     }
 
     internal static bool HasValidTimeout(VaultConfigurationModel model)
