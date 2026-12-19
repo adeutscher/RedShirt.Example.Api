@@ -54,10 +54,12 @@
         Dockerfile publish stage uses it, because its build stage has already regenerated the document.
         NSwag runs with authentication enabled so the document includes the bearer scheme. The placeholder
         authority and audience are never used: JwtBearer only fetches issuer metadata when the first request arrives.
+        The placeholder Vault and Infisical settings only satisfy their options validation (ValidateOnStart) when one
+        of those secret managers is active. Neither is contacted: secrets are only read when they are first needed.
     -->
     <Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition="'$(SkipNSwag)' != 'true'">
         <Exec Command="$(NSwagExe_Net110) run nswag.json /variables:Configuration=$(Configuration),RuntimeIdentifier=$(RuntimeIdentifier)"
-              EnvironmentVariables="NSWAG_RUN=1;AUTHENTICATION__DISABLE_AUTHENTICATION=false;AUTHENTICATION__AUTHORITY=https://openapi-generation.invalid/;AUTHENTICATION__AUDIENCE=openapi-generation"/>
+              EnvironmentVariables="NSWAG_RUN=1;AUTHENTICATION__DISABLE_AUTHENTICATION=false;AUTHENTICATION__AUTHORITY=https://openapi-generation.invalid/;AUTHENTICATION__AUDIENCE=openapi-generation;COMMON__SECRETS__VAULT__ADDRESS=https://openapi-generation.invalid/;COMMON__SECRETS__VAULT__TOKEN=openapi-generation;COMMON__SECRETS__INFISICAL__SITE_URL=https://openapi-generation.invalid/;COMMON__SECRETS__INFISICAL__PROJECT_ID=openapi-generation;COMMON__SECRETS__INFISICAL__ENVIRONMENT=openapi-generation;COMMON__SECRETS__INFISICAL__CLIENT_ID=openapi-generation;COMMON__SECRETS__INFISICAL__CLIENT_SECRET=openapi-generation"/>
     </Target>
 
 </Project>
