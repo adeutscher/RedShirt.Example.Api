@@ -11,11 +11,15 @@ Currently, the template provides 5 possible implementations:
 * [Docker Secrets](https://docs.docker.com/reference/compose-file/secrets/)
   ([Secondary Link](https://docs.docker.com/engine/swarm/secrets/))
 * [HashiCorp Vault](https://developer.hashicorp.com/vault) (KV version 2 secrets engine)
-    * Likely also usable with [OpenBao](https://openbao.org/). See [OpenBao](#openbao) below.
+    * Also works with [OpenBao](https://openbao.org/). See [OpenBao](#openbao) below.
 * [Infisical](https://infisical.com/docs)
 
 Pick one in `src/RedShirt.Example.Api/Extensions/ServiceCollectionExtensions.cs` by swapping the active
 `AddSecretManager*` call for one of the commented-out alternatives, and add that project's `Extensions` using.
+
+The Vault and Infisical secret managers validate their settings when the host starts, and so does the build: NSwag
+starts the host to generate `swagger.json`. The API's `.csproj` gives NSwag placeholder Vault and Infisical settings
+for this, next to its placeholder authentication settings. Nothing is contacted with them.
 
 | Secret manager  | Registration                    | Configuration section          | Example key                     |
 |-----------------|---------------------------------|--------------------------------|---------------------------------|
@@ -155,6 +159,18 @@ docker run --rm -d --name vault -p 8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=dev-root
 
 A dev server mounts a KV version 2 engine at `secret/` and keeps everything in memory.
 
+The secret manager has been run this way against Vault 2.2.2 with both AppRole and token auth: the CRUD integration
+test (`test/local/scripts/test/test-crud-controllers.py`), calls through the Foo and Bar connectors, and a secret
+rotation after the AppRole token had expired. Some things worth knowing when you set up AppRole for a test like that:
+
+* A short role `token_ttl` (for example `90s`) shows the re-login: an expired token gets 403 `permission denied`, the
+  wrapper logs `Vault rejected the current token. Logging in again before retrying.`, and the read succeeds.
+* Fixed IDs keep the API's settings stable: `auth/approle/role/<role>/role-id` takes a chosen `role_id`, and
+  `auth/approle/role/<role>/custom-secret-id` takes a chosen `secret_id`. Registering the same secret ID twice fails
+  with `SecretID is already registered`. Do not test for it with `secret-id/lookup`, which succeeds with no data for
+  an unknown ID.
+* `vault audit enable file file_path=stdout` shows every path the API reads in the container's output.
+
 ### Extending Vault: Kubernetes auth
 
 The Vault secret manager supports Token and AppRole only. Supporting the
@@ -208,8 +224,11 @@ and version in the key itself (for example `kv1:path#field`), which is a larger 
 [OpenBao](https://openbao.org/) is the Linux Foundation fork of Vault, made after HashiCorp moved Vault to the Business
 Source License. It is MPL 2.0 licensed, which may matter if Vault's license is a concern for you.
 
-My opinion is that the Vault secret manager should work against OpenBao without code changes, but that has not been
-tested in this template. Treat it as likely, not promised. The reasoning:
+The Vault secret manager works against OpenBao without code changes. It has been run against an OpenBao 2.7.4 dev
+server with the same checks as Vault (see [Trying Vault locally](#trying-vault-locally)): AppRole and token auth, the
+CRUD integration test, the Foo and Bar connectors, and a rotation after the AppRole token had expired. OpenBao answered
+the expired token the same way, and the wrapper logged in again. That covers the releases tested, not the future (see
+the caveats). Why it works:
 
 * OpenBao forked from Vault 1.14 and keeps the same `/v1/...` HTTP API. VaultSharp only speaks that HTTP API, so it
   does not know or care which server answers.
@@ -225,19 +244,22 @@ The caveats:
 * OpenBao's API documentation says it does not yet promise backwards compatibility, even for the `/v1` prefix. The two
   projects can drift apart, and VaultSharp is developed and tested against Vault, not OpenBao.
 * The Kubernetes auth and KV version 1 notes above apply unchanged, since OpenBao has both.
+* Unlike Vault, OpenBao refuses to enable audit devices through its API (`cannot enable audit device via API`). Declare
+  them in the server configuration instead.
 
 If you adopt OpenBao:
 
 1. Configure it exactly as for Vault. Every setting keeps its `COMMON__SECRETS__VAULT__*` name.
-2. Before relying on it, smoke test against an OpenBao dev server with a real key, for example the Redis connection
-   string. Running the container with no arguments starts a dev server.
+2. Smoke test your own OpenBao release with a real key, for example the Redis connection string. Running the
+   container with no arguments starts a dev server.
 
    ```bash
    docker run --rm -d --name openbao -p 8200:8200 -e BAO_DEV_ROOT_TOKEN_ID=dev-root openbao/openbao
    ```
 
-   Check that `secret/` is a KV version 2 mount with `bao secrets list -detailed` (look for `version:2`), and create
-   one with `bao secrets enable -version=2 -path=secret kv` if it is not.
+   The 2.7.4 dev server mounts KV version 2 at `secret/`, as Vault's does. On other releases, check with
+   `bao secrets list -detailed` (look for `version:2`), and create one with
+   `bao secrets enable -version=2 -path=secret kv` if it is not there.
 3. Recheck after upgrading OpenBao or VaultSharp. If the two do drift apart, the fix most likely belongs in
    `VaultClientWrapper`, which is the only class that calls VaultSharp's secrets API.
 4. Keep the `HashiCorp` project name and `AddSecretManagerVault` while the APIs match. Renaming would only add a second
@@ -321,3 +343,20 @@ The local stack does not include Infisical, because a self-hosted instance needs
 quickest way to try it is a free Infisical Cloud project with a Universal Auth machine identity, using the
 `COMMON__SECRETS__INFISICAL__*` settings that are commented out in `test/local/docker-compose.yaml`. To self-host,
 follow [Infisical's Docker Compose guide](https://infisical.com/docs/self-hosting/deployment-options/docker-compose).
+
+The secret manager has been run against a self-hosted Infisical v0.167.29 with the CRUD integration test
+(`test/local/scripts/test/test-crud-controllers.py`), calls through the Foo and Bar connectors, a secret rotation after
+the access token had expired (the token source logged in again before using it), and a 401 from a token that ran out
+of uses (the service logged in again and retried once). Some things worth knowing when you set one up:
+
+* A new instance can be set up without the web UI: `POST /api/v1/admin/bootstrap` with an email, password and
+  organization name returns an instance admin token, which can then create the project, folders, secrets and machine
+  identity through the API.
+* The machine identity needs Universal Auth attached, a client secret, and a membership in the project. The `viewer`
+  project role is enough to read secrets. The organization role can stay `no-access`.
+* Infisical generates the client ID and client secret, so a local stack has to pass them to the API after setup (for
+  example through an `env_file` written by the setup step) rather than as fixed values.
+* SSM-style keys need one folder per path segment (`/bar/oauth/client-secret` is secret `client-secret` in folder
+  `/bar/oauth`). Folders have to exist before a secret can be created in them.
+* A short Universal Auth `accessTokenTTL` (for example 120 seconds) shows the early refresh. A low
+  `accessTokenNumUsesLimit` (for example 3) shows the 401 path.
