@@ -168,6 +168,17 @@ services:
       # Docker Secrets
       # Set alternate secret path (default on null: /run/secrets)
       COMMON__SECRETS__DOCKER__DIRECTORY: null
+      # HashiCorp Vault (when AddSecretManagerVault is used instead of SSM). No Vault server runs in this stack.
+      # COMMON__SECRETS__VAULT__ADDRESS: "${COMMON__SECRETS__VAULT__ADDRESS-http://vault:8200}"
+      # COMMON__SECRETS__VAULT__AUTH_METHOD: "${COMMON__SECRETS__VAULT__AUTH_METHOD-Token}"
+      # COMMON__SECRETS__VAULT__TOKEN: "${COMMON__SECRETS__VAULT__TOKEN-}"
+      # COMMON__SECRETS__VAULT__KEY_VALUE_MOUNT_POINT: "${COMMON__SECRETS__VAULT__KEY_VALUE_MOUNT_POINT-secret}"
+      # Infisical (when AddSecretManagerInfisical is used instead of SSM). No Infisical instance runs in this stack.
+      # COMMON__SECRETS__INFISICAL__SITE_URL: "${COMMON__SECRETS__INFISICAL__SITE_URL-https://app.infisical.com}"
+      # COMMON__SECRETS__INFISICAL__PROJECT_ID: "${COMMON__SECRETS__INFISICAL__PROJECT_ID-}"
+      # COMMON__SECRETS__INFISICAL__ENVIRONMENT: "${COMMON__SECRETS__INFISICAL__ENVIRONMENT-dev}"
+      # COMMON__SECRETS__INFISICAL__CLIENT_ID: "${COMMON__SECRETS__INFISICAL__CLIENT_ID-}"
+      # COMMON__SECRETS__INFISICAL__CLIENT_SECRET: "${COMMON__SECRETS__INFISICAL__CLIENT_SECRET-}"
       # Distributed (Redis cache / locks)
       ##
       COMMON__DISTRIBUTED__REDIS__CONNECTION_STRING_PATH: "${COMMON__DISTRIBUTED__REDIS__CONNECTION_STRING_PATH-/redis/connection-string}"

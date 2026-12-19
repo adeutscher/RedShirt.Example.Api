@@ -7,7 +7,7 @@ This document covers how the API protects its HTTP responses and which settings 
 Every response gets these headers, including error responses from the exception handler and status code pages:
 
 | Header                    | Value                                        | Purpose                                                |
-| ------------------------- | -------------------------------------------- | ------------------------------------------------------ |
+|---------------------------|----------------------------------------------|--------------------------------------------------------|
 | `X-Content-Type-Options`  | `nosniff`                                    | Browsers use the declared content type, never a guess. |
 | `X-Frame-Options`         | `DENY`                                       | Responses cannot be framed (older browsers).           |
 | `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'none'` | Nothing loads from or frames an API response.          |
@@ -29,7 +29,7 @@ ASP.NET Core host filtering rejects requests whose `Host` header is not in `Allo
 and redirects built from the `Host` header from pointing at a host an attacker chose.
 
 | Environment variable | Example                                | Notes                                     |
-| -------------------- | -------------------------------------- | ----------------------------------------- |
+|----------------------|----------------------------------------|-------------------------------------------|
 | `ALLOWED_HOSTS`      | `api.example.com;api.internal.example` | `;`-separated. `ALLOWEDHOSTS` also works. |
 
 * `appsettings.json` does not set `AllowedHosts`. Unset means any host is allowed.
