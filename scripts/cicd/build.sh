@@ -44,7 +44,7 @@
 #   * -h: print usage and exit.
 #
 # Output (artifacts/ci/):
-#   * coverage.cobertura.xml: code coverage for the whole test run.
+#   * coverage.xml: code coverage for the whole test run, in the dotnet-coverage XML format.
 #   * *.xunit.xml: one xUnit.net XML report per test project.
 set -euo pipefail
 
@@ -212,6 +212,6 @@ cleanup_coverage_tmp() {
 }
 trap cleanup_coverage_tmp EXIT
 
-$coverage_cmd collect --session-id "$coverage_session" "$test_inner" -f xml -o artifacts/ci/coverage.cobertura.xml
+$coverage_cmd collect --session-id "$coverage_session" "$test_inner" -f xml -o artifacts/ci/coverage.xml
 
 echo "==> build clean"

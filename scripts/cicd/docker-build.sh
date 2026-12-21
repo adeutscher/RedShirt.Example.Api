@@ -8,7 +8,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 
-image_name="${IMAGE_NAME:-redshirt-example-api}"
+image_name="${IMAGE_NAME:-job-worker}"
 image_tag="${IMAGE_TAG:-ci-local}"
 image_ref="$image_name:$image_tag"
 
@@ -19,6 +19,7 @@ docker build \
   --pull \
   --build-arg "BUILD_CONFIGURATION=${BUILD_CONFIGURATION:-Release}" \
   --build-arg "TESTS_ENABLE=${TESTS_ENABLE:-1}" \
+  "${@}" \
   -t "$image_ref" .
 
 echo "$image_ref" > artifacts/image-tag.txt
