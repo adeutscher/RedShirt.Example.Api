@@ -21,6 +21,13 @@
             Outputs="Client.generated.cs">
         <Exec Command="$(NSwagExe_Net110) run nswag.json"
               WorkingDirectory="$(MSBuildProjectDirectory)"/>
+        <!-- The project's Compile items were collected before this target wrote the client, so on a clean
+             checkout it would not be compiled. Add it here, once. -->
+        <ItemGroup>
+            <Compile Remove="Client.generated.cs"/>
+            <Compile Include="Client.generated.cs"/>
+            <FileWrites Include="Client.generated.cs"/>
+        </ItemGroup>
     </Target>
 
 </Project>
