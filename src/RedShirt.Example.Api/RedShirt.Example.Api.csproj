@@ -12,6 +12,8 @@
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1"/>
         <PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1"/>
         <PackageReference Include="NSwag.AspNetCore" Version="14.8.0"/>
+        <!-- Patched: NSwag.AspNetCore brings YamlDotNet 16.3.0 through NJsonSchema.Yaml, which has GHSA-r5w3-c3gf-w53h. -->
+        <PackageReference Include="YamlDotNet" Version="18.1.2"/>
         <PackageReference Include="NSwag.MSBuild" Version="14.8.0">
             <PrivateAssets>all</PrivateAssets>
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
