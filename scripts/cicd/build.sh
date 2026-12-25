@@ -44,24 +44,44 @@
 #
 # Options:
 #   * -p: run test apps in parallel. See the note above test_inner below.
+#   * -c FORMAT: coverage format to write. Repeat for more than one. Default: xml.
+#   * -t FORMAT: test report format to write. Repeat for more than one. Default: xml.
 #   * -h: print usage and exit.
 #
-# Output (artifacts/ci/):
-#   * coverage.xml: code coverage for the whole test run, in the dotnet-coverage XML format, limited
-#     to what the coverage settings file includes.
-#   * *.xunit.xml: one xUnit.net XML report per test project.
+# Coverage formats (-c), each one file for the whole test run, limited to what the coverage
+# settings file includes:
+#   * xml: artifacts/ci/coverage.xml, the dotnet-coverage XML format.
+#   * cobertura: artifacts/ci/coverage.cobertura.xml, Cobertura XML (GitLab, most coverage tools).
+#   * coverage: artifacts/ci/coverage.coverage, the binary Visual Studio format (Azure DevOps
+#     pull request coverage).
+# The test run is collected once, in the binary format, and converted to each format asked for.
+#
+# Test report formats (-t), one file per test project in artifacts/ci/, written by xunit.v3
+# (--report-xunit-FORMAT):
+#   * xml: xUnit.net v2+ XML.
+#   * junit: JUnit XML (GitLab).
+#   * trx: Visual Studio TRX.
+#   * nunit: NUnit v3 XML.
+#   * ctrf: CTRF JSON.
+#   * html: HTML.
+#   * markdown: Markdown.
 set -euo pipefail
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") [-p] [-h]
+Usage: $(basename "$0") [-p] [-c FORMAT]... [-t FORMAT]... [-h]
 
 Restore, build, and test the solution, and verify committed swagger.json files are current.
 
 Options:
-  -p  Run test apps in parallel. Use only where the coverage profiler crash
-      (https://github.com/microsoft/codecoverage/issues/253) has not been observed.
-  -h  Show this help and exit.
+  -p         Run test apps in parallel. Use only where the coverage profiler crash
+             (https://github.com/microsoft/codecoverage/issues/253) has not been
+             observed.
+  -c FORMAT  Coverage format: xml, cobertura, or coverage. Repeat for more than
+             one. Default: xml.
+  -t FORMAT  Test report format: xml, junit, trx, nunit, ctrf, html, or markdown.
+             Repeat for more than one. Default: xml.
+  -h         Show this help and exit.
 
 Environment:
   SLN_FILE             Solution to build. Default: the single .sln or .slnx in the root.
@@ -71,14 +91,56 @@ Environment:
 EOF
 }
 
+# Supported values for -c and -t.
+coverage_format_choices=( xml cobertura coverage )
+test_format_choices=( xml junit trx nunit ctrf html markdown )
+
+# Succeed when the first argument equals any of the others.
+contains() {
+  local needle="$1"
+  shift
+  local item
+  for item in "$@"; do
+    [[ "$item" == "$needle" ]] && return 0
+  done
+  return 1
+}
+
 parallel_tests=false
-while getopts ":ph" opt; do
+coverage_formats=()
+test_formats=()
+while getopts ":pc:t:h" opt; do
   case "$opt" in
     p) parallel_tests=true ;;
+    c)
+      if ! contains "$OPTARG" "${coverage_format_choices[@]}"; then
+        echo "ERROR: unknown coverage format: $OPTARG (expected one of: ${coverage_format_choices[*]})" >&2
+        exit 2
+      fi
+      if [[ ${#coverage_formats[@]} -eq 0 ]] || ! contains "$OPTARG" "${coverage_formats[@]}"; then
+        coverage_formats+=( "$OPTARG" )
+      fi
+      ;;
+    t)
+      if ! contains "$OPTARG" "${test_format_choices[@]}"; then
+        echo "ERROR: unknown test report format: $OPTARG (expected one of: ${test_format_choices[*]})" >&2
+        exit 2
+      fi
+      if [[ ${#test_formats[@]} -eq 0 ]] || ! contains "$OPTARG" "${test_formats[@]}"; then
+        test_formats+=( "$OPTARG" )
+      fi
+      ;;
     h) usage; exit 0 ;;
+    :) echo "ERROR: option -$OPTARG needs a value" >&2; usage >&2; exit 2 ;;
     \?) echo "ERROR: unknown option -$OPTARG" >&2; usage >&2; exit 2 ;;
   esac
 done
+if [[ ${#coverage_formats[@]} -eq 0 ]]; then
+  coverage_formats=( xml )
+fi
+if [[ ${#test_formats[@]} -eq 0 ]]; then
+  test_formats=( xml )
+fi
 shift $((OPTIND - 1))
 if [[ $# -gt 0 ]]; then
   echo "ERROR: unexpected argument: $1" >&2
@@ -198,7 +260,11 @@ test_parallel_args=" --max-parallel-test-modules 1"
 if [[ "$parallel_tests" == true ]]; then
   test_parallel_args=""
 fi
-test_inner="dotnet test $sln --no-build --configuration $configuration${test_parallel_args} --report-xunit-xml --results-directory artifacts/ci"
+test_report_args=""
+for format in "${test_formats[@]}"; do
+  test_report_args+=" --report-xunit-$format"
+done
+test_inner="dotnet test $sln --no-build --configuration $configuration${test_parallel_args}${test_report_args} --results-directory artifacts/ci"
 
 echo "==> $test_inner"
 coverage_cmd=""
@@ -226,6 +292,32 @@ cleanup_coverage_tmp() {
 }
 trap cleanup_coverage_tmp EXIT
 
-$coverage_cmd collect --session-id "$coverage_session" --settings "$coverage_settings" "$test_inner" -f xml -o artifacts/ci/coverage.xml
+# Output file for each coverage format.
+coverage_output() {
+  case "$1" in
+    xml) printf '%s\n' artifacts/ci/coverage.xml ;;
+    cobertura) printf '%s\n' artifacts/ci/coverage.cobertura.xml ;;
+    coverage) printf '%s\n' artifacts/ci/coverage.coverage ;;
+  esac
+}
+
+# Remove coverage files from earlier runs, so a format not asked for this time is not left looking current.
+for format in "${coverage_format_choices[@]}"; do
+  rm -f "$(coverage_output "$format")"
+done
+
+# Collect once in the binary format, which holds the most detail, then convert it to each format asked for.
+coverage_binary="$(coverage_output coverage)"
+$coverage_cmd collect --session-id "$coverage_session" --settings "$coverage_settings" "$test_inner" -f coverage -o "$coverage_binary"
+
+for format in "${coverage_formats[@]}"; do
+  [[ "$format" == coverage ]] && continue
+  output="$(coverage_output "$format")"
+  echo "==> coverage: $coverage_binary -> $output ($format)"
+  $coverage_cmd merge --nologo "$coverage_binary" -f "$format" -o "$output"
+done
+if ! contains coverage "${coverage_formats[@]}"; then
+  rm -f "$coverage_binary"
+fi
 
 echo "==> build clean"
