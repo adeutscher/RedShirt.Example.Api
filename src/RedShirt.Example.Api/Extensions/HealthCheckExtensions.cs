@@ -10,7 +10,10 @@ namespace RedShirt.Example.Api.Extensions;
 ///     Liveness and readiness endpoints for orchestrators and probes. See docs/patterns/hosting.md.
 ///     <list type="bullet">
 ///         <item><c>/healthz</c>: liveness. Runs no checks, so it answers 200 while the process serves requests.</item>
-///         <item><c>/readyz</c>: readiness. Runs every check tagged <see cref="ReadyTag" />, and answers 503 when one fails.</item>
+///         <item>
+///             <c>/readyz</c>: readiness. Runs every check tagged <see cref="ReadyTag" />, and answers 503 when one
+///             fails.
+///         </item>
 ///     </list>
 ///     Both allow anonymous callers and skip rate limiting, so a probe needs no token and cannot be throttled.
 /// </summary>

@@ -56,7 +56,8 @@ The body is JSON: `{"status": "Healthy", "checks": {"database": {"status": "Heal
 * A failed check reports fixed text. The exception is logged, not returned, so a probe never sees a host name, user
   name, or driver message.
 * Add an API's own readiness checks to the builder `AddApiHealthChecks` returns, with
-  `tags: [HealthCheckExtensions.ReadyTag]`. See `Extensions/HealthCheckExtensions.cs` and `HealthChecks/DatabaseHealthCheck.cs`.
+  `tags: [HealthCheckExtensions.ReadyTag]`. See `Extensions/HealthCheckExtensions.cs` and
+  `HealthChecks/DatabaseHealthCheck.cs`.
 * The image is chiseled, with no shell or `curl`, so the `Dockerfile` has no `HEALTHCHECK`. Probe from outside: an
   orchestrator's HTTP probe, or a small probe container on the same network.
 * Probes call by an internal name or IP address, so `AllowedHosts` must list it (see Allowed Hosts above). Call over
