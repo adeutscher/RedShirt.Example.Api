@@ -103,5 +103,6 @@ done <<< "$(find . "${PRUNE[@]}" -type f \( \
   -name 'Dockerfile' -o \
   -name 'nswag.json' -o \
   -path './test/local/docker-compose.yaml' -o \
+  -path './scripts/cicd/dotnet-coverage.settings.xml' -o \
   \( -path './.github/*' -a \( -name '*.yml' -o -name '*.yaml' \) \) \
 \) -print)"

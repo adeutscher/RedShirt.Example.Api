@@ -6,16 +6,13 @@
 # artifacts/ci/coverage-report/. On GitHub Actions (GITHUB_STEP_SUMMARY set), it also appends a
 # Markdown summary to the job summary, so coverage shows on the workflow run page.
 #
-# The report covers only the repository's own assemblies (REPORT_ASSEMBLY_FILTERS). Test
-# assemblies, third-party packages, and source-generated files (*.g.cs) are left out.
+# The report applies no filters of its own. build.sh already limits the coverage data, through
+# scripts/cicd/dotnet-coverage.settings.xml, to the repository's own assemblies, without test
+# assemblies, third-party packages, or source-generated files (*.g.cs).
 #
 # Tools:
 #   * ReportGenerator, as "reportgenerator" on PATH, or in ~/.dotnet/tools.
 #     To install: dotnet tool install --global dotnet-reportgenerator-globaltool
-#
-# Settings (environment variables):
-#   * REPORT_ASSEMBLY_FILTERS: ReportGenerator -assemblyfilters value.
-#     Default: +RedShirt.*;-*Tests.dll
 #
 # Output (artifacts/ci/coverage-report/):
 #   * index.html: browsable HTML report, with per-class pages showing covered source lines.
@@ -28,7 +25,6 @@ cd "$repo_root"
 
 coverage_file="artifacts/ci/coverage.xml"
 report_dir="artifacts/ci/coverage-report"
-assembly_filters="${REPORT_ASSEMBLY_FILTERS:-+RedShirt.*;-*Tests.dll}"
 
 if [[ ! -s "$coverage_file" ]]; then
   echo "ERROR: $coverage_file is missing or empty. Run build.sh first." >&2
@@ -52,8 +48,6 @@ echo "==> reportgenerator $coverage_file -> $report_dir"
   "-reports:$coverage_file" \
   "-targetdir:$report_dir" \
   "-reporttypes:Html;Cobertura;MarkdownSummaryGithub" \
-  "-assemblyfilters:$assembly_filters" \
-  "-filefilters:-*.g.cs" \
   "-verbosity:Warning"
 
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
