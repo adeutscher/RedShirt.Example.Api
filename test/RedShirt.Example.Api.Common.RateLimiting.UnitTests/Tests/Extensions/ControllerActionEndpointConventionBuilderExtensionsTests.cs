@@ -55,6 +55,54 @@ public class ControllerActionEndpointConventionBuilderExtensionsTests
             return endpoint.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName;
         }
 
+        [Theory]
+        [InlineData("convention-test/disabled")]
+        [InlineData("convention-test/controller-policy/disabled")]
+        public void AddsNoDefaultPolicy_WhenRateLimitingDisabled(string route)
+        {
+            var endpoint = BuildEndpoints(ConventionTestPolicies.Default)[route];
+
+            Assert.NotNull(endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>());
+            Assert.DoesNotContain(endpoint.Metadata.OfType<EnableRateLimitingAttribute>(),
+                a => a.PolicyName == ConventionTestPolicies.Default);
+        }
+
+        [Fact]
+        public void AddsNoPolicy_WhenDefaultPolicyNameMissing()
+        {
+            var endpoints = BuildEndpoints(null);
+
+            Assert.Null(EffectivePolicy(endpoints["convention-test/no-policy"]));
+            Assert.Equal(ConventionTestPolicies.Controller,
+                EffectivePolicy(endpoints["convention-test/controller-policy"]));
+        }
+
+        [Fact]
+        public void AppliesDefaultPolicy_WhenEndpointNamesNone()
+        {
+            var endpoints = BuildEndpoints(ConventionTestPolicies.Default);
+
+            Assert.Equal(ConventionTestPolicies.Default, EffectivePolicy(endpoints["convention-test/no-policy"]));
+        }
+
+        [Fact]
+        public void KeepsActionPolicy_OverControllerAndDefaultPolicies()
+        {
+            var endpoints = BuildEndpoints(ConventionTestPolicies.Default);
+
+            Assert.Equal(ConventionTestPolicies.Action,
+                EffectivePolicy(endpoints["convention-test/controller-policy/action-policy"]));
+        }
+
+        [Fact]
+        public void KeepsControllerPolicy_OverDefaultPolicy()
+        {
+            var endpoints = BuildEndpoints(ConventionTestPolicies.Default);
+
+            Assert.Equal(ConventionTestPolicies.Controller,
+                EffectivePolicy(endpoints["convention-test/controller-policy"]));
+        }
+
         [Fact]
         public void ReturnsSameBuilder_WhenDefaultPolicyNameConfigured()
         {
@@ -84,54 +132,6 @@ public class ControllerActionEndpointConventionBuilderExtensionsTests
             var result = endpoints.ConsiderRequiringRateLimiting(configuration);
 
             Assert.Same(endpoints, result);
-        }
-
-        [Fact]
-        public void AppliesDefaultPolicy_WhenEndpointNamesNone()
-        {
-            var endpoints = BuildEndpoints(ConventionTestPolicies.Default);
-
-            Assert.Equal(ConventionTestPolicies.Default, EffectivePolicy(endpoints["convention-test/no-policy"]));
-        }
-
-        [Fact]
-        public void KeepsControllerPolicy_OverDefaultPolicy()
-        {
-            var endpoints = BuildEndpoints(ConventionTestPolicies.Default);
-
-            Assert.Equal(ConventionTestPolicies.Controller,
-                EffectivePolicy(endpoints["convention-test/controller-policy"]));
-        }
-
-        [Fact]
-        public void KeepsActionPolicy_OverControllerAndDefaultPolicies()
-        {
-            var endpoints = BuildEndpoints(ConventionTestPolicies.Default);
-
-            Assert.Equal(ConventionTestPolicies.Action,
-                EffectivePolicy(endpoints["convention-test/controller-policy/action-policy"]));
-        }
-
-        [Theory]
-        [InlineData("convention-test/disabled")]
-        [InlineData("convention-test/controller-policy/disabled")]
-        public void AddsNoDefaultPolicy_WhenRateLimitingDisabled(string route)
-        {
-            var endpoint = BuildEndpoints(ConventionTestPolicies.Default)[route];
-
-            Assert.NotNull(endpoint.Metadata.GetMetadata<DisableRateLimitingAttribute>());
-            Assert.DoesNotContain(endpoint.Metadata.OfType<EnableRateLimitingAttribute>(),
-                a => a.PolicyName == ConventionTestPolicies.Default);
-        }
-
-        [Fact]
-        public void AddsNoPolicy_WhenDefaultPolicyNameMissing()
-        {
-            var endpoints = BuildEndpoints(null);
-
-            Assert.Null(EffectivePolicy(endpoints["convention-test/no-policy"]));
-            Assert.Equal(ConventionTestPolicies.Controller,
-                EffectivePolicy(endpoints["convention-test/controller-policy"]));
         }
     }
 }

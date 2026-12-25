@@ -48,9 +48,12 @@ internal static class ServiceCollectionExtensions
             .AddSecretManagerCore(configuration)
             // Secret Manager
             ////
-            // If you wish to swap out SSM for Azure Key Vault as your secret manager provider, adjust the below code
+            // To use another secret manager instead of SSM, swap the active line for one of the others
+            // (and add its Extensions using). See docs/patterns/secret-manager.md.
             //.AddSecretManagerAzureKeyVault(configuration)
             //.AddSecretManagerDocker(configuration)
+            //.AddSecretManagerInfisical(configuration)
+            //.AddSecretManagerVault(configuration)
             .AddSecretManagerSsm(configuration)
             // Add distributed services (read: Redis). Note that Redis requires a secret manager for the connection string
             ////
