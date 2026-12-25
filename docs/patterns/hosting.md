@@ -40,6 +40,28 @@ and redirects built from the `Host` header from pointing at a host an attacker c
 List every name clients use to reach the API. That includes health probes and load balancers that call the container
 by IP address or an internal name, or their requests will get a 400.
 
+## Health Endpoints
+
+Two endpoints are for orchestrators and probes. Both allow anonymous callers and skip rate limiting, so a probe needs
+no token and cannot be throttled.
+
+| Path       | Kind      | Checks                                    | Answers                                  |
+| ---------- | --------- | ----------------------------------------- | ---------------------------------------- |
+| `/healthz` | Liveness  | None                                      | 200 while the process serves requests    |
+| `/readyz`  | Readiness | Every check tagged `ready`, the database  | 200 when all pass, 503 when one does not |
+
+The body is JSON: `{"status": "Healthy", "checks": {"database": {"status": "Healthy", "description": "..."}}}`.
+
+* The `database` check opens a connection to the `primary` database and runs `SELECT 1`, within 5 seconds.
+* A failed check reports fixed text. The exception is logged, not returned, so a probe never sees a host name, user
+  name, or driver message.
+* Add an API's own readiness checks to the builder `AddApiHealthChecks` returns, with
+  `tags: [HealthCheckExtensions.ReadyTag]`. See `Extensions/HealthCheckExtensions.cs` and `HealthChecks/DatabaseHealthCheck.cs`.
+* The image is chiseled, with no shell or `curl`, so the `Dockerfile` has no `HEALTHCHECK`. Probe from outside: an
+  orchestrator's HTTP probe, or a small probe container on the same network.
+* Probes call by an internal name or IP address, so `AllowedHosts` must list it (see Allowed Hosts above). Call over
+  plain HTTP on the container port. HTTPS redirection only applies when an HTTPS port is configured.
+
 ## Behind a Reverse Proxy
 
 `X-Forwarded-*` headers are ignored unless `FORWARDING_HEADERS__RESPECT_HEADERS` is `true`. They are then only accepted

@@ -44,6 +44,8 @@ builder.Services
     .ConsiderConfiguringForwardingHeaders(builder.Configuration)
     .AddControllers();
 
+builder.Services.AddApiHealthChecks();
+
 var app = builder.Build();
 app.WarnIfAuthenticationDisabled();
 app.WarnAboutExceptionMessageExposure();
@@ -101,6 +103,9 @@ app.UseAuthorization();
 app
     .MapControllers()
     .ConsiderRequiringRateLimiting(app.Configuration);
+
+// /healthz and /readyz: anonymous and not rate limited, for probes.
+app.MapApiHealthChecks();
 
 await app.RunAsync();
 

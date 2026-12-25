@@ -70,6 +70,8 @@ Repo features in more detail:
 * Hardened HTTP responses: security headers on every response, and host filtering with a startup warning while any
   host is allowed.
     * For more information, see [`docs/patterns/hosting.md`](docs/patterns/hosting.md).
+* Health endpoints: `/healthz` for liveness and `/readyz` for readiness, which checks the database connection.
+    * For more information, see [`docs/patterns/hosting.md#health-endpoints`](docs/patterns/hosting.md#health-endpoints).
 * File upload and tracking examples.
 * Server-sent events over MQTT.
     * For more information, see [`docs/patterns/server-sent-events.md`](docs/patterns/server-sent-events.md)
