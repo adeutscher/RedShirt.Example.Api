@@ -103,7 +103,7 @@ jobs:
       # full HTML report is in the coverage artifact.
       - name: Coverage report
         if: ${{ !cancelled() && hashFiles('artifacts/ci/coverage.xml') != '' }}
-        run: ./scripts/cicd/report-coverage.sh
+        run: ./scripts/cicd/github/report-coverage.sh
 
       - name: Upload coverage and test results
         if: ${{ !cancelled() && hashFiles('artifacts/ci/coverage.xml') != '' }}

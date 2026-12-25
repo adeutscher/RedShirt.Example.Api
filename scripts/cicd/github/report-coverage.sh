@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 #
-# Coverage report stage: turn the coverage data from build.sh into reports a person can read.
+# Coverage report stage for GitHub Actions: turn the coverage data from build.sh into reports a
+# person can read, and show the summary on the workflow run page.
+#
+# This lives under scripts/cicd/github/ because it is built around what GitHub can show: GitHub
+# has no coverage view of its own, so the job summary and the HTML artifact are the only places
+# coverage appears. Other hosts get the formats they read from build.sh -c and -t, and any
+# scripts of their own go beside this one (for example scripts/cicd/gitlab/).
+#
+# This script lives three levels below the repository root (scripts/cicd/github/).
 #
 # Run after build.sh. Reads artifacts/ci/coverage.xml (dotnet-coverage XML format) and writes
 # artifacts/ci/coverage-report/. On GitHub Actions (GITHUB_STEP_SUMMARY set), it also appends a
@@ -20,7 +28,7 @@
 #   * SummaryGithub.md: Markdown summary, the one appended to the GitHub job summary.
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 cd "$repo_root"
 
 coverage_file="artifacts/ci/coverage.xml"
