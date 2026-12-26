@@ -104,5 +104,6 @@ done <<< "$(find . "${PRUNE[@]}" -type f \( \
   -name 'nswag.json' -o \
   -path './test/local/docker-compose.yaml' -o \
   -path './scripts/cicd/dotnet-coverage.settings.xml' -o \
+  \( -path './swagger/*' -a -name 'swagger.json' \) -o \
   \( -path './.github/*' -a \( -name '*.yml' -o -name '*.yaml' \) \) \
 \) -print)"
