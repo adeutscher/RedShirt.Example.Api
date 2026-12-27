@@ -70,7 +70,7 @@ The flow is:
    so a client only resends the ones that failed.
 4. **Complete**: POST `/uploads/{id}/completions`. The API checks that storage holds every part at its expected size,
    joins a multipart upload's parts, checks the joined object's size against the declared size, and records a
-   `Completed` event. That event starts validation, as before.
+   `Completed` event. That event starts validation (see [Job Flow](#job-flow)).
 
 Notes:
 
@@ -119,7 +119,7 @@ instead. The local Compose stack sets it to `http://localhost:4566`.
 
 ### Copying Large Files to the Verified Bucket
 
-The move to the verified bucket copies the object inside storage, so the bytes never pass through the worker. S3
+The move to the verified bucket copies the object inside storage, so the bytes never pass through the worker process. S3
 refuses one `CopyObject` request for a source over 5 GiB, and multipart uploads let files grow past that. So
 `S3FileStorageService.CopyAsync` checks the source's size first:
 
@@ -299,8 +299,8 @@ Presigned URLs are a common capability among object stores:
 Download links include a `Content-Disposition` header suggesting the original
 `fileName` supplied at upload time.
 
-The Compose stack for local testing uses MiniStack with path-style S3 access. Workers and tests should download via the
-presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
+The Compose stack for local testing uses MiniStack with path-style S3 access. An external worker and tests should download via
+the presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
 
 ## Validation
 
