@@ -141,7 +141,7 @@ record stays `Uploading`.
 With `UPLOADS__CLEANUP_ENABLED=true`, a hosted service in `BackgroundJobs.Cleanup` expires them. Every hour it:
 
 1. Searches for uploads still `Uploading` that started more than `UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS` ago.
-2. Expires each through the expire upload command. That aborts the multipart upload, deletes any object a single `PUT`
+2. Expires each through the command to expire uploads. That aborts the multipart upload, deletes any object a single `PUT`
    left, and records an `Expired` event. The upload moves to the `Expired` state.
 
 Notes:
@@ -318,53 +318,36 @@ Download links include a `Content-Disposition` header suggesting the original
 The Compose stack for local testing uses MiniStack with path-style S3 access. Workers and tests should download via the
 presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
 
-## Workers
+## Validation
 
-### Direct Blob Storage Access
+In this template, validation is handled by a background process on the API server. See [background-events](./background-events.md) for more information on background events' overall structuring.
 
-In a perfect world, the API would completely mask the infrastructure decision of which blob storage technology was in
-use. However, some background processes intentionally bypass the API in order keep upload-related endpoint requests
-short-lived.
+Since this is only a general template, validation is very simple: A file is valid if it contains the plaintext word 'potato'.
 
-In this template:
+The actual file-checking logic is located in the `BackgroundJobs.Runner` project, mainly through `ValidateUploadJobHandler`. The handler leans on a service that is implemented by a CQRS service in the `Core` project.
 
-* The mock mover worker processes a `Verified` upload by id, copies the object from the unverified bucket to the
-  verified bucket **using S3 APIs directly** (see `upload-move-worker.py`), then POSTs to `/uploads/{id}/move-reports`.
-  This worker assumes knowledge of the backing storage layout (bucket names are assumed to be known and object keys are
-  retrieved from the upload's details as provided by the API).
+### Migration to JobWorker
 
-### Shared Responsibilities
+If you wish to move your applied API's background events handling to an external worker like an applied [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker), then you will need to:
 
-In this template:
+* Expose endpoints for getting information that the template currently accesses through the CQRS handlers:
+    * Validation (`IUploadValidationService`):
+        * GET `/uploads/{id}` for the upload's state and declared SHA-256 checksum.
+        * GET `/uploads/{id}/download-link` for a presigned URL to read the content.
+        * POST `/uploads/{id}/verdicts` to approve or reject the upload.
+    * Moving to the verified bucket (`MoveUploadJobHandler`):
+        * GET `/uploads/{id}` for the upload's state.
+        * GET `/uploads/{id}/details/internal` for the object key.
+        * Storage APIs for the copy and delete, which go to storage directly rather than through the API.
+        * POST `/uploads/{id}/move-reports` to report the move. Copy, report, then delete, so every step can be
+          repeated.
+* Create a system user with the authorization to work with validations.
+* Pivot to using presigned URLs to download the pending file, as a user would.
 
-* The `upload-validator` user has access to perform duties related to validating uploads within the API.
-* The various background worker duties are separated into individual mock worker scripts. In a production deployment,
-  these duties could be combined into one worker service, or split across services with queue messages carrying upload
-  ids and storage coordinates. The mock Python scripts in `test/local/scripts/upload/` stand in for those workers during
-  local testing (see the [test/local README](../../test/local/README.md#uploads) for usage).
+Some other things that might be worth considering:
 
-The Keycloak **`upload-validator`** realm role is scoped to worker-facing write endpoints:
-
-* POST `/uploads/{id}/verdicts`
-* POST `/uploads/{id}/move-reports`
-
-## Upload Owner Scoping
-
-The upload feature uses scoped permissions to ensure that users cannot meddle in the permissions :
-
-* **Search**: non-admin callers only see uploads where `UploadedByUserId`
-  matches their JWT `sub`.
-* **GET / DELETE / details**: uploader or admin only.
-* **Purge** (`DELETE ?purge=true`): needs `upload:purge` (developer and admin) on top of the owner rule above, so
-  developers can purge only their own uploads and admins can purge any. Callers without `upload:purge` get 403
-  before the upload is looked up, so the response never reveals whether an upload ID exists.
-* **Download link** (state-dependent):
-    * Non-`Stored`: admin or `upload:validator` (validators fetch content for validation; uploaders cannot download
-      until stored).
-    * `Stored`: uploader or admin.
-
-Expanding on these permissions such as granting download access to another internal process is an exercise for the
-reader.
+* The server could, in theory, host a secondary API on another port for internal use and not publicly expose internal upload judgment endpoints at all. I haven't explored that concept at all within this template.
+* I have pondered the concept of having a second `swagger.json` for internal use, but have not explored the concept further within this template.
 
 ## Database Tables and Event Sourcing
 
