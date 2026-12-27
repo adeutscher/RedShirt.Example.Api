@@ -19,7 +19,7 @@ For information on testing uploads, see the [test/local README](../../test/local
 Configuration environment variables for the upload system.
 
 | Setting                                            | Environment variable                      | Default              |
-| -------------------------------------------------- | ----------------------------------------- | -------------------- |
+|----------------------------------------------------|-------------------------------------------|----------------------|
 | Largest file an upload may declare (nullable)      | `UPLOADS__MAX_UPLOAD_SIZE_BYTES`          | No limit             |
 | Unverified bucket                                  | `UPLOADS__BUCKET_UNVERIFIED_ITEMS`        | `unverified-uploads` |
 | Verified bucket                                    | `UPLOADS__BUCKET_VERIFIED_ITEMS`          | `verified-uploads`   |
@@ -88,7 +88,8 @@ Notes:
 ### Declared Checksums
 
 Since the bytes no longer pass through the API, the API cannot compute the file's checksum as it arrives. Instead the
-client declares the SHA-256 checksum when it starts the upload, and the upload's `sha256Checksum` is that declared value.
+client declares the SHA-256 checksum when it starts the upload, and the upload's `sha256Checksum` is that declared
+value.
 The validation job hashes the content as it inspects it, in the same pass, and rejects an upload whose content does not
 match. So a checksum on an upload is trustworthy once the upload is `Verified` or `Stored`, and is only the client's
 claim before then.
@@ -102,7 +103,7 @@ The storage methods on `IFileStorageService` are named for what they do, not for
 uploads, part URLs, part listings, completion, and abort. The same shape exists in other object stores:
 
 | Provider             | Single upload URL      | Upload in parts                                   |
-| -------------------- | ---------------------- | ------------------------------------------------- |
+|----------------------|------------------------|---------------------------------------------------|
 | AWS S3, SeaweedFS    | Presigned `PUT`        | Multipart upload with presigned `UploadPart` URLs |
 | Azure Blob Storage   | SAS URL for `Put Blob` | SAS URLs for `Put Block`, then `Put Block List`   |
 | Google Cloud Storage | Signed URL             | XML API multipart upload with signed part URLs    |
@@ -163,7 +164,7 @@ and the abort after it failed too. Choose a period longer than `UPLOADS__ABANDON
 does not remove parts of an upload the API still considers live.
 
 | Provider             | Lifecycle rule                                                                |
-| -------------------- | ----------------------------------------------------------------------------- |
+|----------------------|-------------------------------------------------------------------------------|
 | AWS S3               | `AbortIncompleteMultipartUpload` with `DaysAfterInitiation`                   |
 | SeaweedFS            | Check the version's lifecycle support. Without it, expiry is the only cleanup |
 | Azure Blob Storage   | Not needed: uncommitted blocks are discarded after seven days                 |
@@ -185,11 +186,20 @@ This is a first pass. Known gaps:
 * **Browsers**: a browser client sending parts straight to storage needs a CORS rule on the unverified bucket. See
   [Browser Clients and CORS](#browser-clients-and-cors). The template's scripts do not need one.
 * **A .NET upload helper** for .NET clients is not part of this template.
+    * In an applied API, I once had a .NET help library that worked with an interop NuGet published by the API.
+      That is not included here for a few different reasons (short answer: there would be too many complications):
+        * I legally cannot use the original helper library.
+        * Setting that aside, I no longer have access to the helper library.
+        * Making this template rely on my own NuGet would go against my own standard for this public template.
+        * A helper structured like the original would also need an interop package to rely on.
+        * I would need somewhere public-facing to host my own NuGets, and I think that NuGets for uploading to my own
+          API standard are a bit too niche to even think about trying to upload to the main NuGet repo. Adding a
+          nuget.config pointing at a different repo seems like a bad idea for general trustworthiness.
 
 ### Browser Clients and CORS
 
-A browser page on one origin (for example `https://app.example.com`) that sends parts to storage on another origin
-(the bucket's address) makes cross-origin requests. The browser first sends a preflight `OPTIONS` request, and only
+A browser page on one origin (for example `https://app.example.com`) that sends parts to storage on another origin (the
+bucket's address) makes cross-origin requests. The browser first sends a preflight `OPTIONS` request, and only
 sends the `PUT` if storage answers with a matching CORS rule. Command-line clients such as the template's scripts skip
 all of this, which is why the local stack has no rule.
 
