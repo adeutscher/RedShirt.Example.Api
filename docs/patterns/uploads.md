@@ -141,7 +141,8 @@ record stays `Uploading`.
 With `UPLOADS__CLEANUP_ENABLED=true`, a hosted service in `BackgroundJobs.Cleanup` expires them. Every hour it:
 
 1. Searches for uploads still `Uploading` that started more than `UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS` ago.
-2. Expires each through the command to expire uploads. That aborts the multipart upload, deletes any object a single `PUT`
+2. Expires each through the command to expire uploads. That aborts the multipart upload, deletes any object a single
+   `PUT`
    left, and records an `Expired` event. The upload moves to the `Expired` state.
 
 Notes:
@@ -320,7 +321,8 @@ presigned URL returned by the API rather than adding a dedicated “download byt
 
 ## Validation
 
-In this template, validation is handled by a background process on the API server. See [background-events](./background-events.md) for more information on background events' overall structuring.
+In this template, validation is handled by a background process on the API server.
+See [background-events](./background-events.md) for more information on background events' overall structuring.
 
 Since this is only a general template, validation is very simple. An upload is approved when both of these hold:
 
@@ -329,7 +331,8 @@ Since this is only a general template, validation is very simple. An upload is a
 * The content's SHA-256 matches the checksum declared when the upload started. The content is hashed in the same pass
   as the word check (see [Declared Checksums](#declared-checksums)).
 
-The actual file-checking logic is located in the `BackgroundJobs.Logic` project, mainly through `ValidateUploadJobHandler`. The handler leans on a service that is implemented by a CQRS service in the `Core` project.
+The actual file-checking logic is located in the `BackgroundJobs.Logic` project, mainly through
+`ValidateUploadJobHandler`. The handler leans on a service that is implemented by a CQRS service in the `Core` project.
 
 ### Job Flow
 
@@ -351,9 +354,11 @@ Notes:
 
 ### Migration to JobWorker
 
-If you wish to move your applied API's background events handling to an external worker like an applied [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker), then you will need to:
+If you wish to move your applied API's background events handling to an external worker like an
+applied [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker), then you will need to:
 
-* Change the API's `BackgroundJobSubmitter` to send jobs to the JobWorker's queue. See [Migration Actions](./background-events.md#migration-actions) for the general steps.
+* Change the API's `BackgroundJobSubmitter` to send jobs to the JobWorker's queue.
+  See [Migration Actions](./background-events.md#migration-actions) for the general steps.
 * Call the API's existing endpoints in place of the CQRS handlers the template uses now:
     * Validation (`IUploadValidationService`):
         * GET `/uploads/{id}` for the upload's state and declared SHA-256 checksum.
@@ -376,8 +381,10 @@ If you wish to move your applied API's background events handling to an external
 
 Some other things that might be worth considering:
 
-* The server could, in theory, host a secondary API on another port for internal use and not publicly expose internal upload judgment endpoints at all. I haven't explored that concept at all within this template.
-* I have pondered the concept of having a second `swagger.json` for internal use, but have not explored the concept further within this template.
+* The server could, in theory, host a secondary API on another port for internal use and not publicly expose internal
+  upload judgment endpoints at all. I haven't explored that concept at all within this template.
+* I have pondered the concept of having a second `swagger.json` for internal use, but have not explored the concept
+  further within this template.
 
 ## Database Tables and Event Sourcing
 
