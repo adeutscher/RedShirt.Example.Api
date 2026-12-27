@@ -268,10 +268,8 @@ public class OrderServiceTests
             CustomerId = Guid.NewGuid(),
             Status = "Pending",
             StatusContains = null,
-            TotalAmount = null,
             TotalAmountGreaterThan = null,
             TotalAmountLessThan = null,
-            TotalPrice = null,
             TotalPriceGreaterThan = null,
             TotalPriceLessThan = null,
             TotalPriceIsNull = false

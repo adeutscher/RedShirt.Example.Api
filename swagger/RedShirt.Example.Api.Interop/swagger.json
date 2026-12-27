@@ -1528,7 +1528,7 @@
             "x-position": 8
           },
           {
-            "name": "TotalAmount",
+            "name": "TotalAmountGreaterThan",
             "in": "query",
             "schema": {
               "type": "number",
@@ -1538,7 +1538,7 @@
             "x-position": 9
           },
           {
-            "name": "TotalAmountGreaterThan",
+            "name": "TotalAmountLessThan",
             "in": "query",
             "schema": {
               "type": "number",
@@ -1548,7 +1548,7 @@
             "x-position": 10
           },
           {
-            "name": "TotalAmountLessThan",
+            "name": "TotalPriceGreaterThan",
             "in": "query",
             "schema": {
               "type": "number",
@@ -1558,7 +1558,7 @@
             "x-position": 11
           },
           {
-            "name": "TotalPrice",
+            "name": "TotalPriceLessThan",
             "in": "query",
             "schema": {
               "type": "number",
@@ -1568,32 +1568,12 @@
             "x-position": 12
           },
           {
-            "name": "TotalPriceGreaterThan",
-            "in": "query",
-            "schema": {
-              "type": "number",
-              "format": "decimal",
-              "nullable": true
-            },
-            "x-position": 13
-          },
-          {
-            "name": "TotalPriceLessThan",
-            "in": "query",
-            "schema": {
-              "type": "number",
-              "format": "decimal",
-              "nullable": true
-            },
-            "x-position": 14
-          },
-          {
             "name": "TotalPriceIsNull",
             "in": "query",
             "schema": {
               "type": "boolean"
             },
-            "x-position": 15
+            "x-position": 13
           },
           {
             "name": "ContinuationToken",
@@ -1603,7 +1583,7 @@
               "format": "guid",
               "nullable": true
             },
-            "x-position": 16
+            "x-position": 14
           }
         ],
         "responses": {
