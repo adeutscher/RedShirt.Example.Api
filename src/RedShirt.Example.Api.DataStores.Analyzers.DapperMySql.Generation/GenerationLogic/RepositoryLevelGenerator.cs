@@ -4,6 +4,7 @@ using RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.Models;
 using RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.Utility;
 using RedShirt.Example.Api.DataStores.Constants;
 using System;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -63,35 +64,7 @@ public static class RepositoryLevelGenerator
             // Apply the sort order. It is always generated here and never read from the cache: the keyset condition
             // depends on this exact order, and SQL text read back from Redis would allow SQL injection.
             .AppendLineWithIndent(2, "/** Apply sort order (never read from the cache) **/")
-            .AppendLineWithIndent(2,
-                "queryBuilder = queryBuilder.OrderBy($\"{" +
-                $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(nameof({classSummaryModel.FullEntityName}.{classSummaryModel.UpdatedAt.Name}))" +
-                "} DESC\");")
-            // The key breaks ties between records updated at the same instant, so pages have a total order.
-            .AppendLineWithIndent(2,
-                "queryBuilder = queryBuilder.OrderBy($\"{" +
-                $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(nameof({classSummaryModel.FullEntityName}.{classSummaryModel.Key.Name}))" +
-                "} DESC\");")
-            .AppendLine()
-            // Apply ContinuationToken filtering
-            .AppendLineWithIndent(2, "if (continuationParameters is not null)")
-            .OpenBracket(2)
-            .AppendLineWithIndent(3, "queryBuilder = queryBuilder.Where(")
-            // Keyset continuation on (UpdatedAt, Key): strictly after the last record in the DESC order.
-            // Excluding only the last key repeated records that shared its UpdatedAt value.
-            .AppendLineWithIndent(4, "$\"({"
-                                     + $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(nameof({classSummaryModel.FullEntityName}.{classSummaryModel.UpdatedAt.Name}))"
-                                     + "} < @checkpoint OR ({"
-                                     + $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(nameof({classSummaryModel.FullEntityName}.{classSummaryModel.UpdatedAt.Name}))"
-                                     + "} = @checkpoint AND {"
-                                     + $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(nameof({classSummaryModel.FullEntityName}.{classSummaryModel.Key.Name}))"
-                                     + "} < @id))\",")
-            .AppendLineWithIndent(4, "new")
-            .OpenBracket(4)
-            .AppendLineWithIndent(5, $"checkpoint = continuationParameters.Last{classSummaryModel.UpdatedAt.Name},")
-            .AppendLineWithIndent(5, $"id = continuationParameters.Last{classSummaryModel.Key.Name}")
-            .AppendLineWithIndent(4, "});")
-            .CloseBracket(2)
+            .AddOrderAndKeyset(classSummaryModel)
             .AppendLine()
             // Set page size
             .AppendLineWithIndent(2, "/* Set Page Size */")
@@ -106,7 +79,7 @@ public static class RepositoryLevelGenerator
             .AppendLineWithIndent(2,
                 $"var selectList = {classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DapperDtoSqlHelper.BuildSelectClause(typeof({classSummaryModel.FullEntityName}));")
             .AppendLineWithIndent(2, $"var template = queryBuilder.AddTemplate($\"SELECT {{selectList}} FROM {{"
-                                     + $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(genericDtoStorage.GetTableName())"
+                                     + $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource({TableNameExpression(classSummaryModel)})"
                                      + "} /**where**/ /**orderby**/ LIMIT @paramTake\", @params);")
             // Declare and act on SQL connection
             .AppendLineWithIndent(2,
@@ -128,9 +101,8 @@ public static class RepositoryLevelGenerator
                 $"await {classSummaryModel.BaseNamespace}.Common.Distributed.Extensions.RemoteCacheExtensions.SetObjectAsync(cacheService, {ContinuationScope(classSummaryModel)}.CacheKey(ContinuationEntity, continuationToken.Value), new ContinuationParameters")
             .OpenBracket(3)
             .AppendLineWithIndent(4, "SearchParameters = parameters,")
-            .AppendLineWithIndent(4, $"Last{classSummaryModel.Key.Name} = lastRecord.{classSummaryModel.Key.Name},")
-            .AppendLineWithIndent(4,
-                $"Last{classSummaryModel.UpdatedAt.Name} = lastRecord.{classSummaryModel.UpdatedAt.Name}")
+            .AppendLinesWithIndent(4, ContinuationFields(classSummaryModel)
+                .Select(field => $"Last{field.Name} = lastRecord.{field.Name},"))
             .AppendLineWithIndent(3, "}, TimeSpan.FromMinutes(5), cancellationToken);")
             .CloseBracket(2)
             // Send response
@@ -156,12 +128,119 @@ public static class RepositoryLevelGenerator
             .AppendLineWithIndent(2,
                 $"public required {classSummaryModel.RequestClassSearch} SearchParameters " +
                 "{ get; init; }")
-            .AppendLineWithIndent(2,
-                $"public required {typeof(Guid).FullName} Last{classSummaryModel.Key.Name} " + "{ get; init; }")
-            .AppendLineWithIndent(2,
-                $"public required {typeof(DateTime).FullName} Last{classSummaryModel.UpdatedAt.Name} " +
-                "{ get; init; }")
+            .AppendLinesWithIndent(2, ContinuationFields(classSummaryModel)
+                .Select(field => $"public required {field.Type} Last{field.Name} " + "{ get; init; }"))
             .CloseBracket();
+    }
+
+    /// <summary>
+    ///     The fields a keyset continuation remembers from the last record: UpdatedAt then the key, or the keys alone
+    ///     for a read-only table without timestamps.
+    /// </summary>
+    private static IEnumerable<PropertyModel> ContinuationFields(ClassSummaryModel classSummaryModel)
+    {
+        if (classSummaryModel.UpdatedAt is { } updatedAt)
+        {
+            yield return updatedAt;
+        }
+
+        foreach (var key in classSummaryModel.Keys)
+        {
+            yield return key;
+        }
+    }
+
+    /// <summary>
+    ///     An entity property's column, quoted, as an interpolation hole for generated SQL.
+    /// </summary>
+    private static string QuotedProperty(ClassSummaryModel classSummaryModel, string propertyName)
+    {
+        return "{" + classSummaryModel.BaseNamespace +
+               ".DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(nameof(" +
+               classSummaryModel.FullEntityName + "." + propertyName + "))}";
+    }
+
+    /// <summary>
+    ///     A soft delete column named by <c>SoftDeleteAttribute</c>, quoted, as an interpolation hole.
+    /// </summary>
+    private static string SoftDeleteColumn(ClassSummaryModel classSummaryModel, string constantName)
+    {
+        return "{" + classSummaryModel.BaseNamespace +
+               ".DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(" +
+               classSummaryModel.BaseNamespace +
+               ".DataStores.Analyzers.Abstractions.Attributes.SoftDeleteAttribute." + constantName + ")}";
+    }
+
+    /// <summary>
+    ///     The quoted table name, as an interpolation hole. A table without generic storage (a composite key) names
+    ///     its table in a constant.
+    /// </summary>
+    private static string QuotedTable(ClassSummaryModel classSummaryModel)
+    {
+        return "{" + classSummaryModel.BaseNamespace +
+               ".DataStores.Common.DapperMySql.Utility.DatabaseUtility.QuoteResource(" +
+               TableNameExpression(classSummaryModel) + ")}";
+    }
+
+    private static string TableNameExpression(ClassSummaryModel classSummaryModel)
+    {
+        return classSummaryModel.UsesGenericStorage ? "genericDtoStorage.GetTableName()" : "TableName";
+    }
+
+    /// <summary>
+    ///     ORDER BY and the keyset condition for a continuation.
+    ///     <list type="bullet">
+    ///         <item>With UpdatedAt: newest first, (UpdatedAt, Key) descending.</item>
+    ///         <item>Without (read-only tables only): the keys ascending, continuing after the last row's keys.</item>
+    ///     </list>
+    /// </summary>
+    private static StringBuilder AddOrderAndKeyset(this StringBuilder sb, ClassSummaryModel classSummaryModel)
+    {
+        if (classSummaryModel.UpdatedAt is { } updatedAt)
+        {
+            var updated = QuotedProperty(classSummaryModel, updatedAt.Name);
+            var key = QuotedProperty(classSummaryModel, classSummaryModel.Key.Name);
+            return sb
+                .AppendLineWithIndent(2, "queryBuilder = queryBuilder.OrderBy($\"" + updated + " DESC\");")
+                // The key breaks ties between records updated at the same instant, so pages have a total order.
+                .AppendLineWithIndent(2, "queryBuilder = queryBuilder.OrderBy($\"" + key + " DESC\");")
+                .AppendLine()
+                // Apply ContinuationToken filtering
+                .AppendLineWithIndent(2, "if (continuationParameters is not null)")
+                .OpenBracket(2)
+                .AppendLineWithIndent(3, "queryBuilder = queryBuilder.Where(")
+                // Keyset continuation on (UpdatedAt, Key): strictly after the last record in the DESC order.
+                // Excluding only the last key repeated records that shared its UpdatedAt value.
+                .AppendLineWithIndent(4,
+                    "$\"(" + updated + " < @checkpoint OR (" + updated + " = @checkpoint AND " + key + " < @id))\",")
+                .AppendLineWithIndent(4, "new")
+                .OpenBracket(4)
+                .AppendLineWithIndent(5, $"checkpoint = continuationParameters.Last{updatedAt.Name},")
+                .AppendLineWithIndent(5, $"id = continuationParameters.Last{classSummaryModel.Key.Name}")
+                .AppendLineWithIndent(4, "});")
+                .CloseBracket(2);
+        }
+
+        foreach (var key in classSummaryModel.Keys)
+        {
+            sb.AppendLineWithIndent(2,
+                "queryBuilder = queryBuilder.OrderBy($\"" + QuotedProperty(classSummaryModel, key.Name) + " ASC\");");
+        }
+
+        var columns = string.Join(", ", classSummaryModel.Keys.Select(key => QuotedProperty(classSummaryModel, key.Name)));
+        var parameters = string.Join(", ", classSummaryModel.Keys.Select((_, index) => $"@last{index}"));
+        var values = string.Join(", ", classSummaryModel.Keys.Select((key, index) =>
+            $"last{index} = continuationParameters.Last{key.Name}"));
+
+        return sb
+            .AppendLine()
+            .AppendLineWithIndent(2, "if (continuationParameters is not null)")
+            .OpenBracket(2)
+            // Row value comparison: strictly after the last record in key order.
+            .AppendLineWithIndent(3, "queryBuilder = queryBuilder.Where(")
+            .AppendLineWithIndent(4, "$\"(" + columns + ") > (" + parameters + ")\",")
+            .AppendLineWithIndent(4, "new { " + values + " });")
+            .CloseBracket(2);
     }
 
     /// <summary>
@@ -175,6 +254,16 @@ public static class RepositoryLevelGenerator
     /// <returns></returns>
     private static StringBuilder AddGenericCrud(this StringBuilder sb, ClassSummaryModel classSummaryModel)
     {
+        if (classSummaryModel.ReadOnly)
+        {
+            return sb.AddReadOnlyCrud(classSummaryModel);
+        }
+
+        if (classSummaryModel.SoftDelete)
+        {
+            return sb.AddSoftDeleteCrud(classSummaryModel);
+        }
+
         return sb.AppendLine()
             // Delete
             .AppendLineWithIndent(
@@ -203,6 +292,98 @@ public static class RepositoryLevelGenerator
             .CloseBracket();
     }
 
+    /// <summary>
+    ///     The only write-free member of a read-only table's repository: the lookup by its single key, by the key's own
+    ///     type. A composite key has no lookup, search is its only read.
+    /// </summary>
+    private static StringBuilder AddReadOnlyCrud(this StringBuilder sb, ClassSummaryModel classSummaryModel)
+    {
+        if (!classSummaryModel.HasSingleKey)
+        {
+            return sb;
+        }
+
+        if (classSummaryModel.SoftDelete)
+        {
+            return sb.AddSoftDeleteGetById(classSummaryModel);
+        }
+
+        return sb.AppendLine()
+            .AppendLineWithIndent(
+                $"public async {Helper.Taskify(classSummaryModel.FullServiceDtoName + "?")} GetByIdAsync({classSummaryModel.Key.Type} id, {typeof(CancellationToken).FullName} cancellationToken = default)")
+            .OpenBracket()
+            .AppendLineWithIndent(2,
+                "var entity = await genericDtoStorage.GetByKeyAsync(ConnectionStringName, id, cancellationToken);")
+            .AppendLineWithIndent(2, "return entity is null ? null : ToDto(entity);")
+            .CloseBracket();
+    }
+
+    /// <summary>
+    ///     The delete and the lookup by key of a <c>[SoftDelete]</c> table. The delete marks a live row, and the lookup
+    ///     leaves deleted rows out. Upsert is the generic one: it updates a row whether or not it is deleted, so a caller
+    ///     looks the row up first.
+    /// </summary>
+    private static StringBuilder AddSoftDeleteCrud(this StringBuilder sb, ClassSummaryModel classSummaryModel)
+    {
+        var table = QuotedTable(classSummaryModel);
+        var key = QuotedProperty(classSummaryModel, classSummaryModel.Key.Name);
+        var updatedAt = QuotedProperty(classSummaryModel, classSummaryModel.UpdatedAt!.Name);
+        var deletedAt = SoftDeleteColumn(classSummaryModel, "DeletedAtColumn");
+        var deletedBy = SoftDeleteColumn(classSummaryModel, "DeletedByColumn");
+        var deleteSql = $"UPDATE {table} SET {deletedAt} = @deletedAtUtc, {deletedBy} = @deletedBy, " +
+                        $"{updatedAt} = @deletedAtUtc WHERE {key} = @id AND {deletedAt} IS NULL";
+
+        return sb.AppendLine()
+            // Delete: mark the live row
+            .AppendLineWithIndent(
+                $"public async {Helper.Taskify("bool")} DeleteAsync({ServiceLevelGenerator.DeleteParameters(classSummaryModel)})")
+            .OpenBracket()
+            .AppendLineWithIndent(2, $"var deletedAtUtc = {typeof(DateTime).FullName}.UtcNow;")
+            .AppendLineWithIndent(2, "var sql = $\"" + deleteSql + "\";")
+            .AppendLineWithIndent(2,
+                "using var dbConnection = await sqlConnectionFactory.GetMySqlConnectionAsync(ConnectionStringName, cancellationToken);")
+            .AppendLineWithIndent(2,
+                "var affected = await retryWrapperService.RunAsync(_ => Dapper.SqlMapper.ExecuteAsync(dbConnection, sql, new { id, deletedBy, deletedAtUtc }), cancellationToken);")
+            .AppendLineWithIndent(2, "return affected == 1;")
+            .CloseBracket()
+            .AddSoftDeleteGetById(classSummaryModel)
+            .AppendLine()
+            // Upsert
+            .AppendLineWithIndent(
+                $"public async {Helper.Taskify(classSummaryModel.FullServiceDtoName)} UpsertAsync({classSummaryModel.FullServiceDtoName} item, {typeof(CancellationToken).FullName} cancellationToken = default)")
+            .OpenBracket()
+            .AppendLineWithIndent(2,
+                "var entity = await genericDtoStorage.UpsertAsync(ConnectionStringName, ToEntity(item), cancellationToken);")
+            .AppendLineWithIndent(2, "return ToDto(entity);")
+            .CloseBracket();
+    }
+
+    /// <summary>
+    ///     The lookup by key of a <c>[SoftDelete]</c> table, which leaves deleted rows out.
+    /// </summary>
+    private static StringBuilder AddSoftDeleteGetById(this StringBuilder sb, ClassSummaryModel classSummaryModel)
+    {
+        var utility = $"{classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Utility";
+        var table = QuotedTable(classSummaryModel);
+        var key = QuotedProperty(classSummaryModel, classSummaryModel.Key.Name);
+        var deletedAt = SoftDeleteColumn(classSummaryModel, "DeletedAtColumn");
+        var getSql = $"SELECT {{selectList}} FROM {table} WHERE {key} = @id AND {deletedAt} IS NULL";
+
+        return sb.AppendLine()
+            .AppendLineWithIndent(
+                $"public async {Helper.Taskify(classSummaryModel.FullServiceDtoName + "?")} GetByIdAsync({classSummaryModel.Key.Type} id, {typeof(CancellationToken).FullName} cancellationToken = default)")
+            .OpenBracket()
+            .AppendLineWithIndent(2,
+                $"var selectList = {utility}.DapperDtoSqlHelper.BuildSelectClause(typeof({classSummaryModel.FullEntityName}));")
+            .AppendLineWithIndent(2, "var sql = $\"" + getSql + "\";")
+            .AppendLineWithIndent(2,
+                "using var dbConnection = await sqlConnectionFactory.GetMySqlConnectionAsync(ConnectionStringName, cancellationToken);")
+            .AppendLineWithIndent(2,
+                $"var entity = await retryWrapperService.RunAsync(_ => Dapper.SqlMapper.QueryFirstOrDefaultAsync<{classSummaryModel.FullEntityName}>(dbConnection, sql, new {{ id }}), cancellationToken);")
+            .AppendLineWithIndent(2, "return entity is null ? null : ToDto(entity);")
+            .CloseBracket();
+    }
+
     private static StringBuilder AddWhereQueries(this StringBuilder sb, ClassSummaryModel classSummaryModel)
     {
         var baseNamespace = classSummaryModel.BaseNamespace; // shorthand
@@ -212,10 +393,19 @@ public static class RepositoryLevelGenerator
                 $"private static Dapper.SqlBuilder SetupQueryBuilder(Dapper.SqlBuilder builder, {classSummaryModel.RequestClassSearch} parameters)")
             .OpenBracket();
 
+        if (classSummaryModel.SoftDelete)
+        {
+            // Deleted rows are never found, whatever the filters.
+            sb.AppendLineWithIndent(2, "/** Leave out deleted rows **/")
+                .AppendLineWithIndent(2,
+                    "builder = builder.Where($\"" + SoftDeleteColumn(classSummaryModel, "DeletedAtColumn") +
+                    " IS NULL\");");
+        }
+
         var propertiesToSearch = classSummaryModel.Properties.ToList();
         if (classSummaryModel.SearchableByKey)
         {
-            propertiesToSearch.Add(classSummaryModel.Key);
+            propertiesToSearch.AddRange(classSummaryModel.Keys);
         }
 
         // Start iterating through properties
@@ -485,8 +675,9 @@ public static class RepositoryLevelGenerator
             .AppendLine($"internal class {classSummaryModel.RepositoryName}(")
             .AppendLineWithIndent(2,
                 $"{baseNamespace}.Common.Distributed.Services.Abstractions.IRemoteCacheService cacheService,")
-            .AppendLineWithIndent(2,
-                $"{baseNamespace}.DataStores.Common.DapperMySql.Services.IGenericMySqlDtoStorage<{classSummaryModel.FullEntityName}, {classSummaryModel.Key.Type}> genericDtoStorage,")
+            .AppendLineWithIndent(2, classSummaryModel.UsesGenericStorage
+                ? $"{baseNamespace}.DataStores.Common.DapperMySql.Services.IGenericMySqlDtoStorage<{classSummaryModel.FullEntityName}, {classSummaryModel.Key.Type}> genericDtoStorage,"
+                : "// A composite key: no GenericMySqlDtoStorage, whose lookups take a single key.")
             .AppendLineWithIndent(2,
                 $"{baseNamespace}.DataStores.Common.DapperMySql.Factories.ISqlConnectionFactory sqlConnectionFactory,")
             .AppendLineWithIndent(2,
@@ -499,6 +690,11 @@ public static class RepositoryLevelGenerator
                 $"private const string ContinuationEntity = \"{classSummaryModel.BaseName.ToLowerInvariant()}\";")
             .AppendLineWithIndent(
                 $"private const string ConnectionStringName = {FormatConnectionStringNameConstant(classSummaryModel)};");
+
+        if (!classSummaryModel.UsesGenericStorage)
+        {
+            sb.AppendLineWithIndent($"private const string TableName = \"{classSummaryModel.TableName}\";");
+        }
 
         sb
             .WriteDtoEntityMapping(classSummaryModel)

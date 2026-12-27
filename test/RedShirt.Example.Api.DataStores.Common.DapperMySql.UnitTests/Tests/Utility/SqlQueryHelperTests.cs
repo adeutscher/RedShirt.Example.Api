@@ -17,6 +17,31 @@ public class SqlQueryHelperTests
         Assert.Equal(expected, SqlQueryHelper.EncodeTermForLike(term));
     }
 
+    [Theory]
+    [InlineData("abc", "abc")]
+    [InlineData("", "")]
+    [InlineData("50%", "50!%")]
+    [InlineData("a_b", "a!_b")]
+    [InlineData("wow!", "wow!!")]
+    [InlineData("!%_", "!!!%!_")]
+    [InlineData(@"back\slash [x]", @"back\slash [x]")]
+    public void EscapeForLike_EscapesWildcardsWithoutWrapping(string term, string expected)
+    {
+        Assert.Equal(expected, SqlQueryHelper.EscapeForLike(term));
+    }
+
+    [Fact]
+    public void EscapeForLike_LetsCallersBuildAPrefixPattern()
+    {
+        Assert.Equal("50!%!_off%", SqlQueryHelper.EscapeForLike("50%_off") + "%");
+    }
+
+    [Fact]
+    public void EscapeForLike_ThrowsOnNull()
+    {
+        Assert.Throws<ArgumentNullException>(() => SqlQueryHelper.EscapeForLike(null!));
+    }
+
     [Fact]
     public void LikeEscapeClause_NamesTheEscapeCharacter()
     {

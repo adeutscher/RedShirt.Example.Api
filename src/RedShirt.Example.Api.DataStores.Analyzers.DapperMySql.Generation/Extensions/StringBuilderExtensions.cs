@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 
 namespace RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.Extensions;
@@ -25,6 +26,20 @@ public static class StringBuilderExtensions
         }
 
         stringBuilder.AppendLine(content);
+        return stringBuilder;
+    }
+
+    /// <summary>
+    ///     Appends each line at the same indent.
+    /// </summary>
+    public static StringBuilder AppendLinesWithIndent(this StringBuilder stringBuilder, uint indentCount,
+        IEnumerable<string> lines)
+    {
+        foreach (var line in lines)
+        {
+            stringBuilder.AppendLineWithIndent(line, indentCount);
+        }
+
         return stringBuilder;
     }
 

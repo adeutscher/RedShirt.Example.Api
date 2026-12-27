@@ -62,6 +62,12 @@ public static class CentralContentGenerator
                 not null;
     }
 
+    private static bool HasClassAttribute(INamedTypeSymbol classSymbol, string attributeName)
+    {
+        return classSymbol.GetAttributes()
+            .FirstOrDefault(attr => attr.AttributeClass!.Name == attributeName) is not null;
+    }
+
     private static ClassSummaryModel GetClassSummary(INamedTypeSymbol classSymbol)
     {
         var ns = classSymbol.ContainingNamespace.ToDisplayString();
@@ -74,7 +80,7 @@ public static class CentralContentGenerator
             .Where(p => p.DeclaredAccessibility == Accessibility.Public && !p.IsStatic)
             .ToList();
 
-        IPropertySymbol? keyProp = null;
+        var keyProps = new List<IPropertySymbol>();
         IPropertySymbol? createdProp = null;
         IPropertySymbol? updatedProp = null;
         var properties = new List<PropertyModel>();
@@ -83,7 +89,7 @@ public static class CentralContentGenerator
             if (prop.GetAttributes()
                     .FirstOrDefault(attr => attr.AttributeClass!.Name == nameof(DbKeyAttribute)) is not null)
             {
-                keyProp = prop;
+                keyProps.Add(prop);
                 continue;
             }
 
@@ -106,8 +112,13 @@ public static class CentralContentGenerator
         }
 
         var doNotGeneratePost = DetermineDoNotGeneratePost(classSymbol);
+        var readOnly = HasClassAttribute(classSymbol, nameof(ReadOnlyTableAttribute));
+        var softDelete = HasClassAttribute(classSymbol, nameof(SoftDeleteAttribute));
 
-        if (!doNotGeneratePost && keyProp!.ToAttributeModel().Category != PropertyModel.PropertyCategory.Guid)
+        ValidateTableShape(className, keyProps, createdProp, updatedProp, readOnly, softDelete);
+
+        if (!readOnly && !doNotGeneratePost &&
+            keyProps[0].ToAttributeModel().Category != PropertyModel.PropertyCategory.Guid)
         {
             throw new UnsupportedKeyTypeForPost(
                 $"Currently, only {typeof(Guid).FullName} keys are supported for POST calls. If this was in error, then mark the class with [DoNotGeneratePost] attribute.");
@@ -119,15 +130,66 @@ public static class CentralContentGenerator
             TableName = tableProperties.TableName,
             ConnectionStringName = tableProperties.ConnectionStringName,
             MaxSearchPageSize = tableProperties.MaxPageSize,
-            SearchableByKey = tableProperties.KeySearchable,
+            // Every key of a composite key can be filtered: a child table is usually read by its parent's key.
+            SearchableByKey = tableProperties.KeySearchable || keyProps.Count > 1,
             DtoName = className,
-            DoNotGeneratePost = doNotGeneratePost,
+            ReadOnly = readOnly,
+            SoftDelete = softDelete,
+            DoNotGeneratePost = doNotGeneratePost || readOnly,
             DoNotGenerateService = DetermineDoNotGenerateService(classSymbol),
-            Key = keyProp!.ToAttributeModel(),
-            CreatedAt = createdProp!.ToAttributeModel(),
-            UpdatedAt = updatedProp!.ToAttributeModel(),
+            Keys = keyProps.Select(k => k.ToAttributeModel()).ToList(),
+            CreatedAt = createdProp?.ToAttributeModel(),
+            UpdatedAt = updatedProp?.ToAttributeModel(),
             Properties = properties
         };
+    }
+
+    /// <summary>
+    ///     Rejects DTOs whose keys and timestamps the requested data store cannot handle.
+    /// </summary>
+    /// <exception cref="UnsupportedTableShapeException">The shape is not supported.</exception>
+    private static void ValidateTableShape(string className, List<IPropertySymbol> keyProps,
+        IPropertySymbol? createdProp, IPropertySymbol? updatedProp, bool readOnly, bool softDelete)
+    {
+        if (keyProps.Count == 0)
+        {
+            throw new UnsupportedTableShapeException($"{className} has no [DbKey] property.");
+        }
+
+        if (readOnly)
+        {
+            if (keyProps.Count > 1 && updatedProp is not null)
+            {
+                throw new UnsupportedTableShapeException(
+                    $"{className} has a composite key and [UpdatedAtProperty]. Search orders a composite key by its keys alone, so leave the timestamp out.");
+            }
+
+            if (softDelete && keyProps.Count > 1)
+            {
+                throw new UnsupportedTableShapeException(
+                    $"{className} has a composite key and [SoftDelete]. A soft deleted read-only table needs a single key.");
+            }
+
+            return;
+        }
+
+        if (keyProps.Count > 1)
+        {
+            throw new UnsupportedTableShapeException(
+                $"{className} has more than one [DbKey]. A composite key is only supported with [ReadOnlyTable].");
+        }
+
+        if (createdProp is null || updatedProp is null)
+        {
+            throw new UnsupportedTableShapeException(
+                $"{className} needs [CreatedAtProperty] and [UpdatedAtProperty], unless it is a [ReadOnlyTable].");
+        }
+
+        if (softDelete && keyProps[0].ToAttributeModel().Category != PropertyModel.PropertyCategory.Guid)
+        {
+            throw new UnsupportedTableShapeException(
+                $"{className} has [SoftDelete] and a key that is not a {typeof(Guid).FullName}. The generated delete takes a Guid key.");
+        }
     }
 
     private static PropertyModel ToAttributeModel(this IPropertySymbol prop)
@@ -166,9 +228,33 @@ public static class CentralContentGenerator
         };
     }
 
+    /// <summary>
+    ///     A DTO the generator cannot handle. Reported as a compile error on the DTO, so the cause is clear instead of
+    ///     the generator failing and the missing generated types showing up as unrelated errors.
+    /// </summary>
+#pragma warning disable RS2008 // The generator ships inside this solution, so it does not track analyzer releases.
+    private static readonly DiagnosticDescriptor UnsupportedTableShape = new(
+        "DSG001",
+        "Unsupported table shape",
+        "{0}",
+        "DataStoreGeneration",
+        DiagnosticSeverity.Error,
+        true);
+#pragma warning restore RS2008
+
     public static void Generate(SourceProductionContext context, INamedTypeSymbol classSymbol)
     {
-        var classSummary = GetClassSummary(classSymbol);
+        ClassSummaryModel classSummary;
+        try
+        {
+            classSummary = GetClassSummary(classSymbol);
+        }
+        catch (UnsupportedTableShapeException exception)
+        {
+            context.ReportDiagnostic(Diagnostic.Create(UnsupportedTableShape,
+                classSymbol.Locations.FirstOrDefault(), exception.Message));
+            return;
+        }
 
         // Header
         var sb = new StringBuilder();
