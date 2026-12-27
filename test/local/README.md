@@ -269,6 +269,8 @@ Mock Python scripts under `scripts/upload/` are used to test the upload system l
 See [docs/patterns/uploads.md](../../docs/patterns/uploads.md) for descriptions on design decisions.
 Scripts are executable; run them directly from the `test/local` directory (for example `./scripts/upload/upload-file.py`).
 
+For the purposes of this template, a valid uploaded document is a text file containing the plaintext word 'potato'.
+
 ### Upload a file
 
 Requires `upload:write` (admin or developer token by default). Both scripts start the upload, `PUT` each part straight
@@ -346,7 +348,7 @@ Run against a specific upload id from that list:
 Notes:
 
 * To confirm, in a real implementation these would be ideally be handled by messaging workers.
-* For the purposes of this local test, a valid uploaded document is a text file containing the plaintext word 'potato'.
+* For the purposes of this template, a valid uploaded document is a text file containing the plaintext word 'potato'.
 
 ### Tokens and permissions
 
