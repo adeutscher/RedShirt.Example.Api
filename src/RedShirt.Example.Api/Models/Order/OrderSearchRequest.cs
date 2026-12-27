@@ -10,10 +10,8 @@ public class OrderSearchRequest
     public Guid? CustomerId { get; set; }
     public string? Status { get; set; }
     public string? StatusContains { get; set; }
-    public decimal? TotalAmount { get; set; }
     public decimal? TotalAmountGreaterThan { get; set; }
     public decimal? TotalAmountLessThan { get; set; }
-    public decimal? TotalPrice { get; set; }
     public decimal? TotalPriceGreaterThan { get; set; }
     public decimal? TotalPriceLessThan { get; set; }
     public bool TotalPriceIsNull { get; set; }

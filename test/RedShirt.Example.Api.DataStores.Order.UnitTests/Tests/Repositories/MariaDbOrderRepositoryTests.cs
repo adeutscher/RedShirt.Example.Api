@@ -59,9 +59,9 @@ public class MariaDbOrderRepositoryTests
         int pageSize = 10,
         Guid? customerId = null,
         string? status = null,
-        decimal? totalAmount = null,
         string? statusContains = null,
-        decimal? totalAmountGreaterThan = null)
+        decimal? totalAmountGreaterThan = null,
+        decimal? totalAmountLessThan = null)
     {
         return new OrderServiceSearchRequest
         {
@@ -73,10 +73,8 @@ public class MariaDbOrderRepositoryTests
             CustomerId = customerId,
             Status = status,
             StatusContains = statusContains,
-            TotalAmount = totalAmount,
             TotalAmountGreaterThan = totalAmountGreaterThan,
-            TotalAmountLessThan = null,
-            TotalPrice = null,
+            TotalAmountLessThan = totalAmountLessThan,
             TotalPriceGreaterThan = null,
             TotalPriceLessThan = null,
             TotalPriceIsNull = false
@@ -333,15 +331,17 @@ public class MariaDbOrderRepositoryTests
     }
 
     [Fact]
-    public async Task SearchAsync_TotalAmountEqualsAndGreaterThanBothApply()
+    public async Task SearchAsync_TotalAmountGreaterThanAndLessThanBothApply()
     {
+        // decimal is searched like a floating-point number: range filters only, no equality filter.
         // Same scale throughout: SQLite compares these decimals as text.
         await using var sqlite = await CreateSqliteRepositoryAsync(null,
             CreateEntity(totalAmount: 10.00m),
-            CreateEntity(totalAmount: 20.00m));
+            CreateEntity(totalAmount: 20.00m),
+            CreateEntity(totalAmount: 30.00m));
 
         var result = await sqlite.Repository.SearchAsync(
-            CreateSearchRequest(totalAmount: 20.00m, totalAmountGreaterThan: 15.00m),
+            CreateSearchRequest(totalAmountGreaterThan: 15.00m, totalAmountLessThan: 25.00m),
             null,
             TestContext.Current.CancellationToken);
 

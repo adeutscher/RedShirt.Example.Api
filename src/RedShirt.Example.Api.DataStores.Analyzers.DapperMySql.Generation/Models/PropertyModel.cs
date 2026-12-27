@@ -61,10 +61,13 @@ public class PropertyModel
                 return PropertyCategory.Bool;
             }
 
+            // decimal is exact, but it is a fractional number: it gets range filters and no equality filter, like
+            // float and double.
             if (new List<string>
                 {
                     "float",
-                    "double"
+                    "double",
+                    "decimal"
                 }.Contains(Type))
             {
                 return PropertyCategory.FloatingPointNumber;
@@ -78,10 +81,7 @@ public class PropertyModel
                     "short",
                     "ushort",
                     "long",
-                    "ulong",
-                    "float",
-                    "double",
-                    "decimal"
+                    "ulong"
                 }.Contains(Type))
             {
                 return PropertyCategory.Integer;

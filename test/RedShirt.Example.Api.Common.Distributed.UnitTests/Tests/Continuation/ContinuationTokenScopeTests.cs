@@ -83,8 +83,54 @@ public class ContinuationTokenScopeTests
         Assert.True(ContinuationTokenScope.IsCompatible(new SampleSearch {IncludeArchived = false}, Cached));
     }
 
+    [Fact]
+    public void IsCompatible_IsTrue_WhenArrayFilterRepeatsCachedElements()
+    {
+        // The cached parameters come back from the cache as a new array with the same elements.
+        var ids = new[] {Guid.NewGuid(), Guid.NewGuid()};
+        var cached = new SampleSearch {IdRange = ids.ToArray()};
+
+        Assert.True(ContinuationTokenScope.IsCompatible(new SampleSearch {IdRange = ids.ToArray()}, cached));
+    }
+
+    [Fact]
+    public void IsCompatible_IsFalse_WhenArrayFilterDiffers()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var cached = new SampleSearch {IdRange = [first, second]};
+
+        Assert.False(ContinuationTokenScope.IsCompatible(new SampleSearch {IdRange = [first]}, cached));
+        Assert.False(ContinuationTokenScope.IsCompatible(new SampleSearch {IdRange = [second, first]}, cached));
+        Assert.False(ContinuationTokenScope.IsCompatible(new SampleSearch {IdRange = [first, Guid.NewGuid()]}, cached));
+    }
+
+    [Fact]
+    public void IsCompatible_IsFalse_WhenArrayFilterIsSetButCachedIsNot()
+    {
+        Assert.False(ContinuationTokenScope.IsCompatible(new SampleSearch {IdRange = [Guid.NewGuid()]}, Cached));
+    }
+
+    [Fact]
+    public void IsCompatible_TreatsEmptyArrayAsUnset()
+    {
+        var cached = new SampleSearch {IdRange = [Guid.NewGuid()]};
+
+        Assert.True(ContinuationTokenScope.IsCompatible(new SampleSearch {IdRange = []}, cached));
+    }
+
+    [Fact]
+    public void IsCompatible_ComparesStringFiltersAsValues()
+    {
+        // A string is enumerable, but it is a single value, not a collection filter.
+        Assert.True(ContinuationTokenScope.IsCompatible(new SampleSearch {OwnerId = new string("user-a")}, Cached));
+        Assert.True(ContinuationTokenScope.IsCompatible(new SampleSearch {OwnerId = string.Empty},
+            new SampleSearch {OwnerId = string.Empty}));
+    }
+
     private sealed class SampleSearch
     {
+        public Guid[]? IdRange { get; init; }
         public int PageSize { get; init; }
         public string? OwnerId { get; init; }
         public Guid? CustomerId { get; init; }

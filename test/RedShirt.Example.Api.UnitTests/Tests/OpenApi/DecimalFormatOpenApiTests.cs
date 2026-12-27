@@ -57,7 +57,7 @@ public class DecimalFormatOpenApiTests
 
         var orderSearchPrice = document.Operations
             .SelectMany(operation => operation.Operation.Parameters)
-            .Single(parameter => parameter.Name == "TotalPrice");
+            .Single(parameter => parameter.Name == "TotalPriceGreaterThan");
         Assert.Equal(JsonObjectType.Number, orderSearchPrice.ActualSchema.Type);
         Assert.Equal("decimal", orderSearchPrice.ActualSchema.Format);
     }

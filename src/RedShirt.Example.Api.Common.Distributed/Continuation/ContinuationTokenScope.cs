@@ -1,4 +1,6 @@
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace RedShirt.Example.Api.Common.Distributed.Continuation;
@@ -34,17 +36,38 @@ public static class ContinuationTokenScope
             .ToArray();
     }
 
-    private static bool IsUnset(object? value, Type propertyType)
+    private static bool IsUnset([NotNullWhen(false)] object? value, Type propertyType)
     {
         if (value is null)
         {
             return true;
         }
 
+        // An empty collection filter (for example an empty id range) does not narrow the search.
+        if (value is IEnumerable items and not string)
+        {
+            return !items.Cast<object?>().Any();
+        }
+
         // Nullable<T> boxes a held value as T, so only a null box is unset (Guid.Empty in a Guid? is a real filter).
         return propertyType.IsValueType
                && Nullable.GetUnderlyingType(propertyType) is null
                && value.Equals(Activator.CreateInstance(propertyType));
+    }
+
+    /// <summary>
+    ///     Collection filters (for example an id range) are compared by their elements, in order. Cached parameters come
+    ///     back from the cache as new instances, so reference equality would reject every continuation.
+    /// </summary>
+    private static bool ValuesEqual(object incomingValue, object? cachedValue)
+    {
+        if (incomingValue is IEnumerable incomingItems and not string)
+        {
+            return cachedValue is IEnumerable cachedItems and not string
+                   && incomingItems.Cast<object?>().SequenceEqual(cachedItems.Cast<object?>());
+        }
+
+        return Equals(incomingValue, cachedValue);
     }
 
     /// <summary>
@@ -62,7 +85,8 @@ public static class ContinuationTokenScope
     ///     <para>
     ///         A follow-up request may omit filters (they are carried by the token), but every filter it does set must
     ///         equal the cached value. A property counts as unset when it holds its type's default value (null for
-    ///         reference and nullable types).
+    ///         reference and nullable types) or is an empty collection. Collection filters are compared by their elements,
+    ///         in order.
     ///     </para>
     /// </summary>
     /// <param name="incoming">Parameters of the request presenting the token, after caller scoping.</param>
@@ -88,7 +112,7 @@ public static class ContinuationTokenScope
                 continue;
             }
 
-            if (!Equals(incomingValue, property.GetValue(cached)))
+            if (!ValuesEqual(incomingValue, property.GetValue(cached)))
             {
                 return false;
             }

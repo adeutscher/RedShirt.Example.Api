@@ -21,10 +21,8 @@ internal class SearchOrderRecordsQueryHandler(IOrderService orderService)
             CustomerId = query.CustomerId,
             Status = query.Status,
             StatusContains = query.StatusContains,
-            TotalAmount = query.TotalAmount,
             TotalAmountGreaterThan = query.TotalAmountGreaterThan,
             TotalAmountLessThan = query.TotalAmountLessThan,
-            TotalPrice = query.TotalPrice,
             TotalPriceGreaterThan = query.TotalPriceGreaterThan,
             TotalPriceLessThan = query.TotalPriceLessThan,
             TotalPriceIsNull = query.TotalPriceIsNull
