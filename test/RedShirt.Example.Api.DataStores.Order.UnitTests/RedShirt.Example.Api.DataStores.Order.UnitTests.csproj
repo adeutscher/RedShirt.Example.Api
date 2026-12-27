@@ -30,6 +30,11 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\src\RedShirt.Example.Api.DataStores.Order\RedShirt.Example.Api.DataStores.Order.csproj"/>
+        <!-- Generates the test-only [SoftDelete] sample in Tests/SoftDelete. -->
+        <ProjectReference Include="..\..\src\RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation\RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+        <ProjectReference Include="..\..\src\RedShirt.Example.Api.DataStores.Analyzers.Abstractions\RedShirt.Example.Api.DataStores.Analyzers.Abstractions.csproj"
+                          OutputItemType="Analyzer"
+                          ReferenceOutputAssembly="false"/>
     </ItemGroup>
 
 </Project>
