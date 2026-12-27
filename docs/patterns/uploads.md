@@ -367,7 +367,11 @@ If you wish to move your applied API's background events handling to an external
           repeated.
 * In the JobWorker, implement `IUploadValidationService` and the move job's `IUploadStorageService` with a connector
   to those endpoints.
-* Create a system user with the authorization to work with validations.
+* Give the JobWorker a system user with the `upload-validator` role, which can call all of the endpoints above.
+  It is the only non-admin role that can post verdicts and move reports, or get a download link before an upload is
+  `Stored`. The local Keycloak realm already has one (`test/local/keycloak/realm-example.json`), and
+  `get-bearer-token.py --upload-validator` fetches a token for it. An applied project creates its own in its identity
+  provider.
 * Pivot to using presigned URLs to download the pending file, as a user would.
 
 Some other things that might be worth considering:
