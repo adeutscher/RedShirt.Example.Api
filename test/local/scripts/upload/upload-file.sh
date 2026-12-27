@@ -45,9 +45,11 @@ checksum="$(sha256sum "${file_path}" | cut -d ' ' -f 1)"
 part_file="$(mktemp)"
 trap 'rm -f "${part_file}"' EXIT
 
-# Calls the API with a JSON body (or none), prints the response body, and fails on an HTTP error.
+# Calls the API with a JSON body (or none), prints the response body, and fails on an HTTP error. Arguments after the
+# body are passed on to curl.
 api() {
     local method="$1" path="$2" body="${3:-}"
+    shift "$(($# < 3 ? $# : 3))"
     local args=(--silent --show-error --fail-with-body -X "${method}"
         -H "Authorization: Bearer ${API_JWT_TOKEN}" -H "Accept: application/json")
     if [ -n "${body}" ]; then
