@@ -293,6 +293,11 @@ file, start the API with a lower threshold and the smallest part size storage al
 
 ```bash
 UPLOADS__MULTIPART_THRESHOLD_BYTES=5242880 UPLOADS__MULTIPART_PART_SIZE_BYTES=5242880 docker compose up -d api
+```
+
+To create and upload the large file:
+
+```bash
 head -c 12000000 /dev/urandom > /tmp/large.bin && echo potato >> /tmp/large.bin
 ./scripts/upload/upload-file.sh /tmp/large.bin
 ```
