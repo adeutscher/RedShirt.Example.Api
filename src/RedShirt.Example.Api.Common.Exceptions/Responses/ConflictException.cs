@@ -4,5 +4,9 @@ namespace RedShirt.Example.Api.Common.Exceptions.Responses;
 ///     Used within services to abort execution; mapped to an HTTP 409 ProblemDetails response by the API exception
 ///     handler.
 /// </summary>
-/// <param name="message"></param>
-public class ConflictException(string message) : Exception(message);
+/// <param name="message">Detail for the response.</param>
+/// <param name="code">Optional machine-readable code, written as the ProblemDetails <c>code</c> member.</param>
+public class ConflictException(string message, string? code = null) : Exception(message), ICodedException
+{
+    public string? Code { get; } = code;
+}

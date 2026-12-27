@@ -66,6 +66,9 @@ Repo features in more detail:
           connection, and the wait counts against the request timeout. 0 or less is no cap. Pooled only.
         * "Pooled only" settings are ignored when `ClientPerRequest` is true. The Bar token endpoint keeps its own
           pooled client whatever `ClientPerRequest` says.
+* ProblemDetails error responses from service exceptions (400, 403, 404, 409, 423, 503 and others), with an optional
+  machine-readable `code` member so clients can tell refusals with the same status apart.
+    * For more information, see [`docs/patterns/rest-api.md`](docs/patterns/rest-api.md).
 * Configuration is based on environment variables.
 * Hardened HTTP responses: security headers on every response, and host filtering with a startup warning while any
   host is allowed.

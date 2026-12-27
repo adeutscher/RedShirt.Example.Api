@@ -170,6 +170,81 @@ public class ApiExceptionHandlerTests
         Assert.Equal(StatusCodes.Status404NotFound, written.ProblemDetails?.Status);
     }
 
+    public static TheoryData<Exception, int, string> ClientFacingExceptions => new()
+    {
+        {new BadRequestException("Name is required"), StatusCodes.Status400BadRequest, "Bad Request"},
+        {new ForbiddenException("Only the owner may archive"), StatusCodes.Status403Forbidden, "Forbidden"},
+        {new ResourceNotFoundException("Order 7 was not found"), StatusCodes.Status404NotFound, "Not Found"},
+        {new ConflictException("Name is taken"), StatusCodes.Status409Conflict, "Conflict"},
+        {new LockedException("Catalog is being published"), StatusCodes.Status423Locked, "Locked"},
+        {
+            new ServiceUnavailableException("Could not take the lock in time"),
+            StatusCodes.Status503ServiceUnavailable, "Service Unavailable"
+        }
+    };
+
+    public static TheoryData<Exception> CodedExceptions => new()
+    {
+        new BadRequestException("Name is required", "name-required"),
+        new ConflictException("Name is taken", "name-taken"),
+        new ServiceUnavailableException("Could not take the lock in time", "lock-timeout")
+    };
+
+    public static TheoryData<Exception> UncodedExceptions => new()
+    {
+        new BadRequestException("Name is required"),
+        new ConflictException("Name is taken"),
+        new ServiceUnavailableException("Could not take the lock in time"),
+        new ForbiddenException("Only the owner may archive"),
+        new LockedException("Catalog is being published"),
+        new ResourceNotFoundException()
+    };
+
+    [Theory]
+    [MemberData(nameof(ClientFacingExceptions))]
+    public async Task TryHandleAsync_MapsClientFacingException_ToStatusAndKeepsMessage(Exception exception,
+        int expectedStatus, string expectedTitle)
+    {
+        var written = await HandleAsync(exception);
+
+        Assert.True(written.Handled);
+        Assert.Equal(expectedStatus, written.StatusCode);
+        Assert.Equal(expectedStatus, written.ProblemDetails?.Status);
+        Assert.Equal(expectedTitle, written.ProblemDetails?.Title);
+        Assert.Equal(exception.Message, written.ProblemDetails?.Detail);
+    }
+
+    [Theory]
+    [MemberData(nameof(CodedExceptions))]
+    public async Task TryHandleAsync_CodedException_WritesCodeExtension(Exception exception)
+    {
+        var written = await HandleAsync(exception);
+
+        Assert.NotNull(written.ProblemDetails);
+        Assert.True(written.ProblemDetails.Extensions.TryGetValue(ApiExceptionHandler.CodeExtensionName,
+            out var code));
+        Assert.Equal(((ICodedException) exception).Code, code);
+    }
+
+    [Theory]
+    [MemberData(nameof(UncodedExceptions))]
+    public async Task TryHandleAsync_ExceptionWithoutCode_OmitsCodeExtension(Exception exception)
+    {
+        var written = await HandleAsync(exception);
+
+        Assert.NotNull(written.ProblemDetails);
+        Assert.False(written.ProblemDetails.Extensions.ContainsKey(ApiExceptionHandler.CodeExtensionName));
+    }
+
+    [Fact]
+    public async Task TryHandleAsync_ResourceNotFoundException_WithoutMessage_HasNoDetail()
+    {
+        var written = await HandleAsync(new ResourceNotFoundException(null));
+
+        Assert.Equal(StatusCodes.Status404NotFound, written.StatusCode);
+        Assert.Null(written.ProblemDetails?.Detail);
+    }
+
     [Fact]
     public async Task TryHandleAsync_RecordNotFound_KeepsItsClientFacingMessage()
     {

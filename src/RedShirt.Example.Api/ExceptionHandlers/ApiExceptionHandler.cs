@@ -18,6 +18,10 @@ namespace RedShirt.Example.Api.ExceptionHandlers;
 ///         instead. For local debugging, <see cref="ExceptionHandlingOptions.ExposeUpstreamExceptionMessages" />
 ///         puts them back in the response, in the Development environment only.
 ///     </para>
+///     <para>
+///         An <see cref="ICodedException" /> with a code also gets the ProblemDetails extension member <c>code</c>, so
+///         clients can tell refusals with the same status apart without parsing the detail.
+///     </para>
 /// </summary>
 internal sealed class ApiExceptionHandler(
     IProblemDetailsService problemDetailsService,
@@ -25,6 +29,11 @@ internal sealed class ApiExceptionHandler(
     IHostEnvironment environment,
     ILogger<ApiExceptionHandler> logger) : IExceptionHandler
 {
+    /// <summary>
+    ///     ProblemDetails extension member that carries an <see cref="ICodedException" />'s code, when it has one.
+    /// </summary>
+    internal const string CodeExtensionName = "code";
+
     internal const string UpstreamFailureDetail =
         "A service this API depends on failed or is unavailable. Try again later.";
 
@@ -41,6 +50,10 @@ internal sealed class ApiExceptionHandler(
                 statusCode = StatusCodes.Status400BadRequest;
                 title = "Bad Request";
                 return true;
+            case ForbiddenException:
+                statusCode = StatusCodes.Status403Forbidden;
+                title = "Forbidden";
+                return true;
             case ResourceNotFoundException:
                 statusCode = StatusCodes.Status404NotFound;
                 title = "Not Found";
@@ -52,6 +65,14 @@ internal sealed class ApiExceptionHandler(
             case RequestTooLargeException:
                 statusCode = StatusCodes.Status413PayloadTooLarge;
                 title = "Payload Too Large";
+                return true;
+            case LockedException:
+                statusCode = StatusCodes.Status423Locked;
+                title = "Locked";
+                return true;
+            case ServiceUnavailableException:
+                statusCode = StatusCodes.Status503ServiceUnavailable;
+                title = "Service Unavailable";
                 return true;
             case NoChangesToModifyException:
                 statusCode = StatusCodes.Status304NotModified;
@@ -94,20 +115,27 @@ internal sealed class ApiExceptionHandler(
 
         httpContext.Response.StatusCode = statusCode;
 
+        var problemDetails = new ProblemDetails
+        {
+            Status = statusCode,
+            Title = title,
+            Detail = isUpstreamFailure && !_exposeUpstreamExceptionMessages
+                ? UpstreamFailureDetail
+                : string.IsNullOrWhiteSpace(exception.Message)
+                    ? null
+                    : exception.Message
+        };
+
+        if (exception is ICodedException {Code: { } code})
+        {
+            problemDetails.Extensions[CodeExtensionName] = code;
+        }
+
         return await problemDetailsService.TryWriteAsync(new ProblemDetailsContext
         {
             HttpContext = httpContext,
             Exception = exception,
-            ProblemDetails = new ProblemDetails
-            {
-                Status = statusCode,
-                Title = title,
-                Detail = isUpstreamFailure && !_exposeUpstreamExceptionMessages
-                    ? UpstreamFailureDetail
-                    : string.IsNullOrWhiteSpace(exception.Message)
-                        ? null
-                        : exception.Message
-            }
+            ProblemDetails = problemDetails
         });
     }
 }
