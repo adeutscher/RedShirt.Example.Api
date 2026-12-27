@@ -119,8 +119,8 @@ instead. The local Compose stack sets it to `http://localhost:4566`.
 
 ### Copying Large Files to the Verified Bucket
 
-The move to the verified bucket copies the object inside storage, so the bytes never pass through the worker process. S3
-refuses one `CopyObject` request for a source over 5 GiB, and multipart uploads let files grow past that. So
+The move to the verified bucket copies the object inside storage, so the bytes never pass through the worker process.
+S3 refuses one `CopyObject` request for a source over 5 GiB, and multipart uploads let files grow past that. So
 `S3FileStorageService.CopyAsync` checks the source's size first:
 
 * **Up to 5 GiB**: one `CopyObject` request, as before.
@@ -299,8 +299,8 @@ Presigned URLs are a common capability among object stores:
 Download links include a `Content-Disposition` header suggesting the original
 `fileName` supplied at upload time.
 
-The Compose stack for local testing uses MiniStack with path-style S3 access. An external worker and tests should download via
-the presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
+The Compose stack for local testing uses MiniStack with path-style S3 access. An external worker and tests should
+download via the presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
 
 ## Validation
 
