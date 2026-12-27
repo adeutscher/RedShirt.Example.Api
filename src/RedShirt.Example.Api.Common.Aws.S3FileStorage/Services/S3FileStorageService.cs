@@ -201,6 +201,16 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
         return response.ResponseStream;
     }
 
+    public async Task<byte[]> ReadAllBytesAsync(string bucketName, string objectKey,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await s3.GetObjectAsync(bucketName, objectKey, cancellationToken).ConfigureAwait(false);
+        await using var body = response.ResponseStream;
+        using var buffer = new MemoryStream();
+        await body.CopyToAsync(buffer, cancellationToken).ConfigureAwait(false);
+        return buffer.ToArray();
+    }
+
     public async Task<string> GetPresignedDownloadUrlAsync(string bucketName, string objectKey, TimeSpan validity,
         string? downloadFileName = null, CancellationToken cancellationToken = default)
     {
@@ -237,6 +247,25 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
             Expires = DateTime.UtcNow.Add(validity),
             Protocol = SignedProtocol()
         };
+        cancellationToken.ThrowIfCancellationRequested();
+        return await presigner.Client.GetPreSignedURLAsync(request);
+    }
+
+    public async Task<string> GetPresignedUploadUrlAsync(string bucketName, string objectKey, TimeSpan validity,
+        long contentLength, CancellationToken cancellationToken = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(contentLength);
+
+        var request = new GetPreSignedUrlRequest
+        {
+            BucketName = bucketName,
+            Key = objectKey,
+            Verb = HttpVerb.PUT,
+            Expires = DateTime.UtcNow.Add(validity),
+            Protocol = SignedProtocol()
+        };
+        // A header on the request becomes a signed header of the URL, so S3 rejects a PUT whose Content-Length differs.
+        request.Headers.ContentLength = contentLength;
         cancellationToken.ThrowIfCancellationRequested();
         return await presigner.Client.GetPreSignedURLAsync(request);
     }
@@ -315,6 +344,36 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
             // NoSuchUpload: the upload was already completed or aborted.
             return null;
         }
+    }
+
+    public async Task<IReadOnlyList<FileStorageMultipartUpload>> ListMultipartUploadsAsync(string bucketName,
+        string prefix, CancellationToken cancellationToken = default)
+    {
+        var uploads = new List<FileStorageMultipartUpload>();
+        string? keyMarker = null;
+        string? uploadIdMarker = null;
+        while (true)
+        {
+            var response = await s3.ListMultipartUploadsAsync(new ListMultipartUploadsRequest
+            {
+                BucketName = bucketName,
+                Prefix = prefix,
+                KeyMarker = keyMarker,
+                UploadIdMarker = uploadIdMarker
+            }, cancellationToken).ConfigureAwait(false);
+            uploads.AddRange((response.MultipartUploads ?? [])
+                .Select(u => new FileStorageMultipartUpload(u.Key, u.UploadId, u.Initiated?.ToUniversalTime())));
+            if (response.IsTruncated != true || response.NextKeyMarker is null)
+            {
+                break;
+            }
+
+            keyMarker = response.NextKeyMarker;
+            uploadIdMarker = response.NextUploadIdMarker;
+        }
+
+        // S3 lists by key, then by start time. Oldest first suits a caller looking for uploads left behind.
+        return uploads.OrderBy(u => u.InitiatedAtUtc ?? DateTime.MinValue).ToList();
     }
 
     public Task CompleteMultipartUploadAsync(string bucketName, string objectKey, string multipartUploadId,

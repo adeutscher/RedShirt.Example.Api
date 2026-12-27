@@ -320,6 +320,10 @@ head -c 12000000 /dev/urandom > /tmp/large.bin && echo potato >> /tmp/large.bin
 Presigned URLs are signed for `AWS_S3_PUBLIC_URL` (`http://localhost:4566` in the Compose file), so they work from the
 host while the API runs inside the Compose network.
 
+The Compose file points every AWS client, S3 included, at MiniStack through `AWS_SERVICE_URL`. To try another S3 store
+(for example SeaweedFS) for S3 alone, set `AWS_S3_SERVICE_URL` on the API to that store's address. It takes
+precedence over `AWS_SERVICE_URL` for S3 only.
+
 Uploads that are never completed stay `Uploading` unless cleanup is on. To try it, start the API with cleanup enabled
 and the shortest expiry, then leave an upload uncompleted:
 

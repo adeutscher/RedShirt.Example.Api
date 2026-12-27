@@ -62,6 +62,26 @@ public interface IFileStorageService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     Returns a time-limited URL that takes the whole object by <c>PUT</c>, like
+    ///     <see cref="GetPresignedUploadUrlAsync(string, string, TimeSpan, CancellationToken)" />, but bound to
+    ///     <paramref name="contentLength" />: the signature covers the <c>Content-Length</c> header, so the store refuses
+    ///     an upload of any other size. Use it when the size is known before the upload starts, so that a client cannot
+    ///     send more than it declared.
+    /// </summary>
+    /// <param name="contentLength">The exact number of bytes the client must send.</param>
+    Task<string> GetPresignedUploadUrlAsync(string bucketName, string objectKey, TimeSpan validity, long contentLength,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     The multipart uploads still open in <paramref name="bucketName" /> for object keys that start with
+    ///     <paramref name="prefix" />, oldest first. Use it to find uploads that were started and never completed or
+    ///     aborted, so that they can be aborted with <see cref="AbortMultipartUploadAsync" />.
+    /// </summary>
+    /// <param name="prefix">Key prefix to search under. An empty prefix lists every open upload in the bucket.</param>
+    Task<IReadOnlyList<FileStorageMultipartUpload>> ListMultipartUploadsAsync(string bucketName, string prefix,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     The parts the store holds for a multipart upload, or null when the store no longer knows the upload (it was
     ///     completed or aborted).
     /// </summary>
@@ -73,6 +93,13 @@ public interface IFileStorageService
     ///     buffering the whole object in memory. The caller disposes the returned stream.
     /// </summary>
     Task<Stream> OpenReadAsync(string bucketName, string objectKey, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Reads the whole object at <paramref name="objectKey" /> into memory. Meant for objects known to be small, such
+    ///     as a configuration document or a thumbnail. Use <see cref="OpenReadAsync" /> for anything that could be large,
+    ///     and a presigned download URL to hand a file to a client.
+    /// </summary>
+    Task<byte[]> ReadAllBytesAsync(string bucketName, string objectKey, CancellationToken cancellationToken = default);
 
     /// <summary>
     ///     Starts an upload that the client sends in numbered parts, and returns the store's id for it. The id stays with
@@ -98,6 +125,12 @@ public interface IFileStorageService
 ///     complete the upload.
 /// </summary>
 public sealed record FileStoragePart(int PartNumber, long SizeBytes, string ETag);
+
+/// <summary>
+///     A multipart upload the store still holds open. <see cref="MultipartUploadId" /> is the store's id for it, as
+///     returned by <see cref="IFileStorageService.StartMultipartUploadAsync" />.
+/// </summary>
+public sealed record FileStorageMultipartUpload(string ObjectKey, string MultipartUploadId, DateTime? InitiatedAtUtc);
 
 public sealed class FileStorageUploadResult
 {

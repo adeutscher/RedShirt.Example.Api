@@ -28,6 +28,8 @@ Configuration environment variables for the upload system.
 | File size above which uploads go in parts          | `UPLOADS__MULTIPART_THRESHOLD_BYTES`      | 100000000            |
 | Size of every part but the last                    | `UPLOADS__MULTIPART_PART_SIZE_BYTES`      | 50000000             |
 | Storage address that presigned URLs are signed for | `AWS_S3_PUBLIC_URL`                       | The service URL      |
+| S3 endpoint, for S3 only (overrides the next row)  | `AWS_S3_SERVICE_URL`                      | `AWS_SERVICE_URL`    |
+| Endpoint for every AWS client (unset for AWS)      | `AWS_SERVICE_URL`                         | AWS                  |
 | Expire uploads that are never completed            | `UPLOADS__CLEANUP_ENABLED`                | false                |
 | Hours after starting before an upload expires      | `UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS`  | 24                   |
 
@@ -109,6 +111,23 @@ uploads, part URLs, part listings, completion, and abort. The same shape exists 
 | Google Cloud Storage | Signed URL             | XML API multipart upload with signed part URLs    |
 
 Only `S3FileStorageService` knows it is talking to S3.
+
+`IFileStorageService` also has helpers that the upload flow does not use yet, for services built on the template:
+
+* `ReadAllBytesAsync` reads a small object into memory. Anything that could be large goes through `OpenReadAsync` or a
+  presigned download URL instead.
+* `GetPresignedUploadUrlAsync` with a `contentLength` signs the `Content-Length` header into the URL, so the store
+  refuses an upload of any other size. Use it when the size is known before the client sends the file.
+* `ListMultipartUploadsAsync` lists the multipart uploads still open under a key prefix, oldest first, so that ones
+  left behind can be found and aborted. See [Abandoned Uploads](#abandoned-uploads).
+
+### S3 Endpoint
+
+`AWS_SERVICE_URL` points every AWS client (S3, SSM, DynamoDB, IoT) at one endpoint, such as MiniStack. When S3 lives
+somewhere else, for example a SeaweedFS store next to a MiniStack that serves the rest, set `AWS_S3_SERVICE_URL` for
+S3 alone. Without it, S3 uses `AWS_SERVICE_URL`. Either way, a local endpoint gets path-style addressing
+(`ForcePathStyle`), since a bucket name as a subdomain of `localhost` or a Compose service name does not resolve, and
+requests are signed for `AWS_REGION` (`us-east-1` when unset).
 
 ### Signing Host
 

@@ -7,15 +7,31 @@ namespace RedShirt.Example.Api.Common.Aws.S3FileStorage.Extensions;
 
 public static class ServiceCollectionExtensions
 {
+    /// <summary>
+    ///     The S3 endpoint override, or null to use AWS. <c>AWS_S3_SERVICE_URL</c> points S3 alone at its own store (for
+    ///     example SeaweedFS), while <c>AWS_SERVICE_URL</c> keeps serving every other AWS client. Without it, S3 uses
+    ///     <c>AWS_SERVICE_URL</c> like the other clients.
+    /// </summary>
+    internal static string? ResolveServiceUrl()
+    {
+        var url = Environment.GetEnvironmentVariable("AWS_S3_SERVICE_URL");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            url = Environment.GetEnvironmentVariable("AWS_SERVICE_URL");
+        }
+
+        return string.IsNullOrWhiteSpace(url) ? null : url;
+    }
+
     private static IServiceCollection AddAwsS3WithLocalSupport(this IServiceCollection services)
     {
-        var url = Environment.GetEnvironmentVariable("AWS_SERVICE_URL");
+        var url = ResolveServiceUrl();
         if (string.IsNullOrWhiteSpace(url))
         {
             return services.AddAWSService<IAmazonS3>();
         }
 
-        Console.WriteLine($"Using AWS service URL: {url}");
+        Console.WriteLine($"Using S3 service URL: {url}");
 
         // S3 needs a special config carve-out
         var s3Config = new AmazonS3Config

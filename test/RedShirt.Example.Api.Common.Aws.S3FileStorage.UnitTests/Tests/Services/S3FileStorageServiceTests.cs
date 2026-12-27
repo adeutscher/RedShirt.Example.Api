@@ -1,3 +1,4 @@
+using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using RedShirt.Example.Api.Common.Aws.S3FileStorage.Services;
@@ -191,6 +192,141 @@ public class S3FileStorageServiceTests
 
         Assert.Equal(expectedPartSize, partSize);
         Assert.True((sizeBytes + partSize - 1) / partSize <= 10_000);
+    }
+
+    /// <summary>
+    ///     A real client, because signing happens offline in the SDK: nothing is sent, and the mock cannot sign.
+    /// </summary>
+    private static S3PresigningClient CreateSigningClient()
+    {
+        return new S3PresigningClient(new AmazonS3Client(new BasicAWSCredentials("test-access-key", "test-secret-key"),
+            new AmazonS3Config
+            {
+                ServiceURL = "http://localhost:4566",
+                ForcePathStyle = true,
+                AuthenticationRegion = "us-east-1"
+            }));
+    }
+
+    private static string SignedHeaders(string url)
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query);
+        return query["X-Amz-SignedHeaders"] ?? string.Empty;
+    }
+
+    [Fact]
+    public async Task GetPresignedUploadUrlAsync_WithContentLength_SignsContentLengthHeader()
+    {
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        using var service = new S3FileStorageService(s3.Object, CreateSigningClient());
+
+        var url = await service.GetPresignedUploadUrlAsync("bucket", "key", TimeSpan.FromMinutes(5), 1234,
+            TestContext.Current.CancellationToken);
+
+        Assert.StartsWith("http://localhost:4566/bucket/key?", url, StringComparison.Ordinal);
+        Assert.Contains("content-length", SignedHeaders(url).Split(';'));
+    }
+
+    [Fact]
+    public async Task GetPresignedUploadUrlAsync_WithoutContentLength_DoesNotSignContentLength()
+    {
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        using var service = new S3FileStorageService(s3.Object, CreateSigningClient());
+
+        var url = await service.GetPresignedUploadUrlAsync("bucket", "key", TimeSpan.FromMinutes(5),
+            TestContext.Current.CancellationToken);
+
+        Assert.DoesNotContain("content-length", SignedHeaders(url).Split(';'));
+    }
+
+    [Fact]
+    public async Task GetPresignedUploadUrlAsync_RejectsNegativeContentLength()
+    {
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        using var service = new S3FileStorageService(s3.Object, CreateSigningClient());
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.GetPresignedUploadUrlAsync("bucket",
+            "key", TimeSpan.FromMinutes(5), -1, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ListMultipartUploadsAsync_FollowsMarkers_AndReturnsOldestFirst()
+    {
+        var older = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var newer = older.AddHours(1);
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        s3.SetupSequence(x => x.ListMultipartUploadsAsync(It.IsAny<ListMultipartUploadsRequest>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ListMultipartUploadsResponse
+            {
+                MultipartUploads = [new MultipartUpload {Key = "prefix/a", UploadId = "upload-a", Initiated = newer}],
+                IsTruncated = true,
+                NextKeyMarker = "prefix/a",
+                NextUploadIdMarker = "upload-a"
+            })
+            .ReturnsAsync(new ListMultipartUploadsResponse
+            {
+                MultipartUploads = [new MultipartUpload {Key = "prefix/b", UploadId = "upload-b", Initiated = older}],
+                IsTruncated = false
+            });
+
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
+        var uploads = await service.ListMultipartUploadsAsync("bucket", "prefix/",
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(["upload-b", "upload-a"], uploads.Select(u => u.MultipartUploadId));
+        Assert.Equal(["prefix/b", "prefix/a"], uploads.Select(u => u.ObjectKey));
+        Assert.Equal(older, uploads[0].InitiatedAtUtc);
+    }
+
+    [Fact]
+    public async Task ListMultipartUploadsAsync_PassesBucketPrefixAndMarkers()
+    {
+        var requests = new List<ListMultipartUploadsRequest>();
+        var responses = new Queue<ListMultipartUploadsResponse>([
+            new ListMultipartUploadsResponse
+            {
+                MultipartUploads = [],
+                IsTruncated = true,
+                NextKeyMarker = "next-key",
+                NextUploadIdMarker = "next-upload"
+            },
+            new ListMultipartUploadsResponse {IsTruncated = false}
+        ]);
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        s3.Setup(x => x.ListMultipartUploadsAsync(It.IsAny<ListMultipartUploadsRequest>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<ListMultipartUploadsRequest, CancellationToken>((request, _) => requests.Add(request))
+            .ReturnsAsync(() => responses.Dequeue());
+
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
+        var uploads = await service.ListMultipartUploadsAsync("bucket", "prefix/",
+            TestContext.Current.CancellationToken);
+
+        Assert.Empty(uploads);
+        Assert.Equal(2, requests.Count);
+        Assert.All(requests, r =>
+        {
+            Assert.Equal("bucket", r.BucketName);
+            Assert.Equal("prefix/", r.Prefix);
+        });
+        Assert.Null(requests[0].KeyMarker);
+        Assert.Equal("next-key", requests[1].KeyMarker);
+        Assert.Equal("next-upload", requests[1].UploadIdMarker);
+    }
+
+    [Fact]
+    public async Task ReadAllBytesAsync_ReturnsWholeObject()
+    {
+        var payload = Encoding.UTF8.GetBytes(new string('p', 100_000) + "otato");
+        var s3 = new Mock<IAmazonS3>(MockBehavior.Strict);
+        s3.Setup(x => x.GetObjectAsync("bucket", "key", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new GetObjectResponse {ResponseStream = new AsyncOnlyReadStream(payload, 4096)});
+
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
+        var bytes = await service.ReadAllBytesAsync("bucket", "key", TestContext.Current.CancellationToken);
+
+        Assert.Equal(payload, bytes);
     }
 
     [Fact]

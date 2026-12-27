@@ -104,6 +104,7 @@ Configuration environment variables for the upload system.
 | Unverified bucket                | `UPLOADS__BUCKET_UNVERIFIED_ITEMS`        |
 | Verified bucket                  | `UPLOADS__BUCKET_VERIFIED_ITEMS`          |
 | Presigned URL lifetime (minutes) | `UPLOADS__PRESIGNED_URL_LIFETIME_MINUTES` |
+| S3 endpoint, for S3 only         | `AWS_S3_SERVICE_URL`                      |
 
 ### Related: Schema
 
