@@ -386,6 +386,31 @@ Some other things that might be worth considering:
 * I have pondered the concept of having a second `swagger.json` for internal use, but have not explored the concept
   further within this template.
 
+## Upload Owner Scoping
+
+The upload feature uses scoped permissions to ensure that users cannot meddle with each other's uploads. "Admin" below
+means a caller with the `api:unrestricted` permission (the `admin` role).
+
+* **Search**: non-admin callers only see uploads where `UploadedByUserId` matches their JWT `sub`.
+* **Completions and upload links**: uploader or admin only.
+* **GET**: uploader, admin, or `upload-validator`.
+* **Details**: uploader or admin only.
+* **Internal details**: admin or `upload-validator` only.
+* **DELETE**: uploader or admin. An `upload-validator` caller can also delete, but only uploads in the `Rejected`
+  state.
+* **Purge** (`DELETE ?purge=true`): needs `upload:purge` (developer and admin) on top of the owner rule above, so
+  developers can purge only their own uploads and admins can purge any. Callers without `upload:purge` get 403
+  before the upload is looked up, so the response never reveals whether an upload ID exists.
+* **Download link** (state-dependent):
+    * Non-`Stored`: admin or `upload-validator` (validators fetch content for validation, and uploaders cannot download
+      until stored).
+    * `Stored`: uploader, admin, or `upload-validator`.
+
+A caller who fails an owner check gets 404 rather than 403, so the response does not reveal that the upload exists.
+
+Expanding on these permissions, such as granting download access to another internal process, is an exercise for the
+reader.
+
 ## Database Tables and Event Sourcing
 
 The upload system uses an event-sourcing style, in part just for an opportunity to practice with the design pattern.
