@@ -267,24 +267,37 @@ warning at startup either way.
 
 Mock Python scripts under `scripts/upload/` are used to test the upload system locally.
 See [docs/patterns/uploads.md](../../docs/patterns/uploads.md) for descriptions on design decisions.
-Scripts are executable; run them directly from the `test/local` directory (for example `./scripts/upload/upload-file.py`).
 
 For the purposes of this template, a valid uploaded document is a text file containing the plaintext word 'potato'.
 
 ### Upload a file
 
 Requires `upload:write` (admin or developer token by default). Both scripts start the upload, `PUT` each part straight
-to MiniStack through its presigned URL (asking for a fresh URL when a part fails), and then complete it:
+to MiniStack through its presigned URL (asking for a fresh URL when a part fails), and then complete it.
+
+Get a token:
 
 ```bash
 export API_JWT_TOKEN="$(./scripts/get-bearer-token.py)"
-./scripts/upload/upload-file.py path/to/document.txt
+```
+
+Create some test files:
+
+```bash
+echo "one potato" > /tmp/good.txt
+echo "one tomato" > /tmp/bad.txt
+```
+
+The Python upload script only needs Python 3, and runs using standard library features:
+
+```bash
+./scripts/upload/upload-file.py /tmp/good.txt
 ```
 
 The Bash version needs `curl`, `jq`, `sha256sum`, and GNU `dd`:
 
 ```bash
-./scripts/upload/upload-file.sh path/to/document.txt
+./scripts/upload/upload-file.sh /tmp/bad.txt
 ```
 
 Pass `--no-complete` to either script to send the parts but leave the upload `Uploading`, for trying
