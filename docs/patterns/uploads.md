@@ -302,27 +302,27 @@ Download links include a `Content-Disposition` header suggesting the original
 The Compose stack for local testing uses MiniStack with path-style S3 access. Workers and tests should download via the
 presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
 
-## Verification
+## Validation
 
-As described above, uploads go directly into storage without immediate verification. Instead, that duty is
-delegated to background jobs. The intent is that items should be verified before any further execution is performed
-on them.
+In this template, upload validation is handled by a background process on the API server.
+See [background-events](./background-events.md) for more information on background events' overall structuring.
+
+As described above, uploads go directly into a storage bucket for unverified files without being checked. Instead, that
+duty is delegated to background jobs. The intent is that items should be verified before any further execution is
+performed on them.
 
 Background work is started by upload events through an implementation of the `IUploadEventBroadcaster` interface
 (defined in the `RedShirt.Example.Api.Upload.Core` project). The baseline version of this template turns those events
-into background jobs that run inside the API, rather than sending them to an external worker (see
-[Validation](#validation)). This decision was made for the following reasons:
+into background jobs that run inside the API, rather than sending them to an external worker. This decision was made for
+the following reasons:
 
-* The general template does not want to commit to a specific messaging technology.
+* The general API template does not want to commit to a specific messaging technology.
 * Handling of queued messages is more in the domain of
   the [RedShirt.Example.JobWorker Template](https://github.com/adeutscher/RedShirt.Example.JobWorker).
 
 For information on testing uploads, see the [test/local README](../../test/local/README.md#uploads).
 
-## Validation
-
-In this template, validation is handled by a background process on the API server.
-See [background-events](./background-events.md) for more information on background events' overall structuring.
+### Validation Logic
 
 Since this is only a general template, validation is very simple. An upload is approved when both of these hold:
 
@@ -338,8 +338,8 @@ The actual file-checking logic is located in the `BackgroundJobs.Logic` project,
 
 1. Completing an upload records a `Completed` event, and `UploadEventBroadcaster` submits a validation job. The upload
    is `NotValidated`.
-2. `ValidateUploadJobHandler` inspects and hashes the content, then submits a verdict. The upload moves to `Verified`
-   or `Rejected`.
+2. `ValidateUploadJobHandler` inspects and hashes the content, then submits a verdict. The upload's state moves to
+   `Verified` or `Rejected`.
 3. An approved verdict submits a move job. `MoveUploadJobHandler` copies the object to the verified bucket, reports the
    move, then deletes the original. The upload moves to `Stored`. Files over 5 GiB are copied in parts (see
    [Copying Large Files to the Verified Bucket](#copying-large-files-to-the-verified-bucket)).
@@ -423,14 +423,15 @@ Database Table Details:
 
 ## Platform-agnostic boundaries
 
-| Concern                               | Abstraction                                                                      |
-|---------------------------------------|----------------------------------------------------------------------------------|
-| Blob I/O                              | `IFileStorageService` (`Common.FileStorage`)                                     |
-| S3 implementation                     | `S3FileStorageService` (`Common.Aws.S3FileStorage`)                              |
-| Lifecycle signals                     | `IUploadEventBroadcaster` (stub; intended for EventBridge / Event Grid / queues) |
-| Validation / move / delete processing | External workers (JobWorker template), not this API                              |
+| Concern                        | Abstraction                                                                                                     |
+|--------------------------------|-----------------------------------------------------------------------------------------------------------------|
+| Blob I/O                       | `IFileStorageService` (`Common.FileStorage`)                                                                    |
+| S3 implementation              | `S3FileStorageService` (`Common.Aws.S3FileStorage`)                                                             |
+| Lifecycle signals              | `IUploadEventBroadcaster` (submits background jobs, could also publish to EventBridge or Event Grid)            |
+| Job submission                 | `IBackgroundJobSubmitter` (the API's BackgroundJob table, or a JobWorker queue after migration)                 |
+| Validation and move processing | `IUploadValidationService` and `IUploadStorageService` (CQRS handlers in the API, API connector in a JobWorker) |
 
 The API hands out presigned URLs so that uploads go straight into storage, records events, and broadcasts state
-changes. It does **not**
-implement queue consumers: that belongs in
-the [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker).
+changes. In this template it also runs the validation and move jobs itself, from its BackgroundJob table. It does
+**not** implement queue consumers: once the jobs are moved to a queue (see [Migration to JobWorker](#migration-to-jobworker)),
+consuming them belongs in the [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker).
