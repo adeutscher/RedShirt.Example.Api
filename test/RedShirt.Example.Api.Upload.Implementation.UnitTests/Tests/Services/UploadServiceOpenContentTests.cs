@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Options;
+using RedShirt.Example.Api.Common.Distributed.Services.Abstractions;
 using RedShirt.Example.Api.Common.Exceptions.Responses;
 using RedShirt.Example.Api.Common.FileStorage.Services;
 using RedShirt.Example.Api.Upload.Core.Configuration;
@@ -24,6 +25,7 @@ public class UploadServiceOpenContentTests
             _repository.Object,
             _fileStorage.Object,
             new Mock<IUploadEventBroadcaster>().Object,
+            new Mock<IAbstractedLockService>().Object,
             Options.Create(new UploadOptions
             {
                 BucketUnverifiedItems = "unverified-uploads",

@@ -36,6 +36,27 @@ public static class ServiceCollectionExtensions
     {
         return services
             .AddAwsS3WithLocalSupport()
+            .AddSingleton(provider =>
+            {
+                // AWS_S3_PUBLIC_URL is the storage address that API clients can reach, such as http://localhost:4566 for
+                // the local stack while the API runs inside the Compose network. Without it, URLs are signed with the
+                // service client.
+                var publicUrl = Environment.GetEnvironmentVariable("AWS_S3_PUBLIC_URL");
+                if (string.IsNullOrWhiteSpace(publicUrl))
+                {
+                    return new S3PresigningClient(provider.GetRequiredService<IAmazonS3>());
+                }
+
+                Console.WriteLine($"Signing S3 URLs for: {publicUrl}");
+                var config = new AmazonS3Config
+                {
+                    ServiceURL = publicUrl,
+                    ForcePathStyle = true,
+                    AuthenticationRegion = Environment.GetEnvironmentVariable("AWS_REGION") ?? "us-east-1"
+                };
+                // The default credential chain, as for the service client: no hardcoded fallback.
+                return new S3PresigningClient(new AmazonS3Client(config));
+            })
             .AddSingleton<IFileStorageService, S3FileStorageService>();
     }
 }

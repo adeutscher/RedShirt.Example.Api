@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Options;
 using Moq;
 using RedShirt.Example.Api.Common.Distributed.Configuration;
@@ -6,6 +5,7 @@ using RedShirt.Example.Api.Common.Distributed.Exceptions;
 using RedShirt.Example.Api.Common.Distributed.Services.Redis;
 using RedShirt.Example.Api.Common.Distributed.Services.Redis.Resilience;
 using StackExchange.Redis;
+using System.Diagnostics;
 
 namespace RedShirt.Example.Api.Common.Distributed.UnitTests.Tests.Services.Redis;
 

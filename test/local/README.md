@@ -267,16 +267,72 @@ warning at startup either way.
 
 Mock Python scripts under `scripts/upload/` are used to test the upload system locally.
 See [docs/patterns/uploads.md](../../docs/patterns/uploads.md) for descriptions on design decisions.
-Scripts are executable; run them directly from the `test/local` directory (for example `./scripts/upload/upload-file.py`).
+
+For the purposes of this template, a valid uploaded document is a text file containing the plaintext word 'potato'.
 
 ### Upload a file
 
-Requires `upload:write` (admin or developer token by default):
+Requires `upload:write` (admin or developer token by default). Both scripts start the upload, `PUT` each part straight
+to MiniStack through its presigned URL (asking for a fresh URL when a part fails), and then complete it.
+
+Get a token:
 
 ```bash
 export API_JWT_TOKEN="$(./scripts/get-bearer-token.py)"
-./scripts/upload/upload-file.py path/to/document.txt
 ```
+
+Create some test files:
+
+```bash
+echo "one potato" > /tmp/good.txt
+echo "one tomato" > /tmp/bad.txt
+```
+
+The Python upload script only needs Python 3, and runs using standard library features:
+
+```bash
+./scripts/upload/upload-file.py /tmp/good.txt
+```
+
+The Bash version needs `curl`, `jq`, `sha256sum`, and GNU `dd`:
+
+```bash
+./scripts/upload/upload-file.sh /tmp/bad.txt
+```
+
+Pass `--no-complete` to either script to send the parts but leave the upload `Uploading`, for trying
+POST `/uploads/{id}/completions` (or POST `/uploads/{id}/upload-links`) by hand.
+
+Files above `UPLOADS__MULTIPART_THRESHOLD_BYTES` (100 MB by default) go in parts. To try a multipart upload with a small
+file, start the API with a lower threshold and the smallest part size storage allows:
+
+```bash
+UPLOADS__MULTIPART_THRESHOLD_BYTES=5242880 UPLOADS__MULTIPART_PART_SIZE_BYTES=5242880 docker compose up -d api
+```
+
+To create and upload the large file:
+
+```bash
+head -c 12000000 /dev/urandom > /tmp/large.bin && echo potato >> /tmp/large.bin
+./scripts/upload/upload-file.sh /tmp/large.bin
+```
+
+Presigned URLs are signed for `AWS_S3_PUBLIC_URL` (`http://localhost:4566` in the Compose file), so they work from the
+host while the API runs inside the Compose network.
+
+Uploads that are never completed stay `Uploading` unless cleanup is on. To try it, start the API with cleanup enabled
+and the shortest expiry, then leave an upload uncompleted:
+
+```bash
+UPLOADS__CLEANUP_ENABLED=true UPLOADS__ABANDONED_UPLOAD_EXPIRY_HOURS=1 docker compose up -d api
+./scripts/upload/upload-file.sh --no-complete path/to/document.txt
+```
+
+The cleanup runs at startup and then hourly, so the upload becomes `Expired` on the first run more than an hour after
+it started. Restarting the API runs it again.
+
+MiniStack keeps its state, including uploaded files, in `data/ministack-data` beside the MariaDB data. Delete that
+folder for a fresh start.
 
 ### List in-flight uploads
 
@@ -305,7 +361,7 @@ Run against a specific upload id from that list:
 Notes:
 
 * To confirm, in a real implementation these would be ideally be handled by messaging workers.
-* For the purposes of this local test, a valid uploaded document is a text file containing the plaintext word 'potato'.
+* For the purposes of this template, a valid uploaded document is a text file containing the plaintext word 'potato'.
 
 ### Tokens and permissions
 

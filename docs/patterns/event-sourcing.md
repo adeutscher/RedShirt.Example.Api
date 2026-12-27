@@ -121,7 +121,8 @@ The upload system of this API template utilizes the event sourcing pattern:
         * Off-topic, but I **_strongly_** discourage the idea of querying a JSON column unless it's to prove a point
           about why the storage schema needs to be changed so that one no longer has to consider querying the JSON
           column. Please don't do it.
-* Uploads have the following states: `Uploading`, `NotVerified`, `Verified`, `Rejected`, `Deleted`, and `Stored`.
+* Uploads have the following states: `Uploading`, `NotValidated`, `Verified`, `Rejected`, `Deleted`, `Stored`, and
+  `Expired`.
 * The aggregate state of uploads is stored in the `UploadAggregate` table to allow for searching and rapid retrieval.
 * A more detailed description of an upload can be requested, and is based on the rehydration of events in the stream.
 * Events are submitted to the stream to drive state changes.

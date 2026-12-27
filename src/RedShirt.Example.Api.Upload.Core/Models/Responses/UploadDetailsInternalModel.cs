@@ -25,4 +25,6 @@ public sealed class UploadDetailsInternalModel
     public string? VerifiedStorageObjectKey { get; init; }
 
     public DateTime? DateDeletedUtc { get; init; }
+
+    public DateTime? DateExpiredUtc { get; init; }
 }

@@ -19,6 +19,7 @@ internal sealed class UploadAggregate
     private DateTime? DateRejectedUtc { get; set; }
     private DateTime? DateStoredUtc { get; set; }
     private DateTime? DateDeletedUtc { get; set; }
+    private DateTime? DateExpiredUtc { get; set; }
 
     private void Apply(UploadCreatedEvent uploadEvent, DateTime eventDateUtc)
     {
@@ -28,6 +29,12 @@ internal sealed class UploadAggregate
         UploaderIpAddress = uploadEvent.UploaderIpAddress;
         FileName = uploadEvent.FileName;
         IdempotencyKey = uploadEvent.IdempotencyKey;
+        DeclaredFileSizeBytes = uploadEvent.DeclaredFileSizeBytes;
+        DeclaredSha256Checksum = uploadEvent.DeclaredSha256Checksum;
+        PendingStorageObjectKey = uploadEvent.StorageObjectKey;
+        MultipartUploadId = uploadEvent.MultipartUploadId;
+        PartSizeBytes = uploadEvent.PartSizeBytes;
+        PartCount = uploadEvent.PartCount;
         DateCreatedUtc = eventDateUtc;
         DateUpdatedUtc = eventDateUtc;
         State = UploadState.Uploading;
@@ -74,6 +81,13 @@ internal sealed class UploadAggregate
         State = UploadState.Deleted;
     }
 
+    private void Apply(UploadExpiredEvent uploadEvent, DateTime eventDateUtc)
+    {
+        DateExpiredUtc = eventDateUtc;
+        DateUpdatedUtc = eventDateUtc;
+        State = UploadState.Expired;
+    }
+
     private void ApplyEvent(UploadEventType eventType, string json, DateTime eventDateUtc)
     {
         switch (eventType)
@@ -96,6 +110,9 @@ internal sealed class UploadAggregate
             case UploadEventType.Deleted:
                 Apply(JsonSerializer.Deserialize<UploadDeletedEvent>(json, JsonOptions)!, eventDateUtc);
                 break;
+            case UploadEventType.Expired:
+                Apply(JsonSerializer.Deserialize<UploadExpiredEvent>(json, JsonOptions)!, eventDateUtc);
+                break;
             default:
                 throw new InvalidOperationException($"Unknown upload event type '{eventType}'.");
         }
@@ -115,6 +132,35 @@ internal sealed class UploadAggregate
     public long? FileSizeBytes { get; private set; }
     public string IdempotencyKey { get; private set; } = string.Empty;
 
+    /*
+     * Presigned upload details from the Created event. Null for uploads streamed through the API before presigned
+     * uploads, and for any upload without them, which therefore cannot be completed by a client.
+     */
+    public long? DeclaredFileSizeBytes { get; private set; }
+    public string? DeclaredSha256Checksum { get; private set; }
+
+    /// <summary>
+    ///     Where the client sends the file. <see cref="StorageObjectKey" /> takes this value once the upload completes.
+    /// </summary>
+    public string? PendingStorageObjectKey { get; private set; }
+
+    public string? MultipartUploadId { get; private set; }
+    public long? PartSizeBytes { get; private set; }
+    public int? PartCount { get; private set; }
+
+    public bool CanBeCompletedByClient => State == UploadState.Uploading
+                                          && !string.IsNullOrWhiteSpace(PendingStorageObjectKey)
+                                          && DeclaredFileSizeBytes is > 0
+                                          && PartSizeBytes is > 0
+                                          && PartCount is > 0;
+
+    /// <summary>The expected size of part <paramref name="partNumber" />, counted from 1.</summary>
+    public long ExpectedPartSizeBytes(int partNumber)
+    {
+        var offset = PartOffsetBytes(partNumber);
+        return Math.Min(PartSizeBytes!.Value, DeclaredFileSizeBytes!.Value - offset);
+    }
+
     public static UploadAggregate FromEvents(IEnumerable<UploadEventEntity> events)
     {
         var aggregate = new UploadAggregate();
@@ -124,6 +170,11 @@ internal sealed class UploadAggregate
         }
 
         return aggregate;
+    }
+
+    public long PartOffsetBytes(int partNumber)
+    {
+        return (partNumber - 1) * PartSizeBytes!.Value;
     }
 
     public string ResolveDownloadObjectKey()
@@ -153,7 +204,8 @@ internal sealed class UploadAggregate
             DateRejectedUtc = DateRejectedUtc,
             DateStoredUtc = DateStoredUtc,
             VerifiedStorageObjectKey = VerifiedStorageObjectKey,
-            DateDeletedUtc = DateDeletedUtc
+            DateDeletedUtc = DateDeletedUtc,
+            DateExpiredUtc = DateExpiredUtc
         };
     }
 

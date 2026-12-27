@@ -8,6 +8,11 @@ namespace RedShirt.Example.Api.BackgroundJobs.Logic.Handlers.ValidateUpload;
 public interface IUploadValidationService
 {
     /// <summary>
+    ///     The SHA-256 checksum the uploader declared, in hex, or null when there is none to check against.
+    /// </summary>
+    Task<string?> GetDeclaredSha256ChecksumAsync(Guid uploadId, CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     False when the upload no longer exists or is no longer waiting for a verdict (for example, a repeated job).
     /// </summary>
     Task<bool> IsAwaitingValidationAsync(Guid uploadId, CancellationToken cancellationToken = default);

@@ -69,6 +69,12 @@ internal sealed class UploadEventBroadcaster(IBackgroundJobSubmitter backgroundJ
         return Task.CompletedTask;
     }
 
+    public Task BroadcastUploadExpiredAsync(UploadExpiredEvent uploadEvent, UploadSummaryModel summary,
+        CancellationToken cancellationToken = default)
+    {
+        return Task.CompletedTask;
+    }
+
     public Task BroadcastUploadPurgedAsync(UploadPurgedEvent uploadEvent,
         CancellationToken cancellationToken = default)
     {

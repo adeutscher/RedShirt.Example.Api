@@ -30,6 +30,14 @@ internal sealed class CqrsUploadValidationService(
         }
     }
 
+    public async Task<string?> GetDeclaredSha256ChecksumAsync(Guid uploadId,
+        CancellationToken cancellationToken = default)
+    {
+        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(uploadId),
+            cancellationToken);
+        return summary.Sha256Checksum;
+    }
+
     public Task<Stream> OpenContentAsync(Guid uploadId, CancellationToken cancellationToken = default)
     {
         return getUploadContentQueryHandler.Handle(new GetUploadContentQuery(uploadId), cancellationToken);

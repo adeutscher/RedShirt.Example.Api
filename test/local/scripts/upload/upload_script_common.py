@@ -49,7 +49,7 @@ def api_request(
     method: str,
     path: str,
     body: dict | None = None,
-) -> dict:
+) -> dict | list:
     url = f"{base_url.rstrip('/')}{path}"
     data = None if body is None else json.dumps(body).encode("utf-8")
     request = urllib.request.Request(

@@ -8,9 +8,9 @@ public class CreateUploadCommandValidator : AbstractValidator<CreateUploadComman
     public CreateUploadCommandValidator()
     {
         RuleFor(x => x.FileName).NotEmpty().MustBePosixCompliantFileName();
+        RuleFor(x => x.FileSizeBytes).GreaterThan(0);
+        RuleFor(x => x.Sha256Checksum).NotEmpty().MustBeValidSha256ChecksumWhenPresent();
         RuleFor(x => x.UploadedByUserId).NotEmpty();
-        RuleFor(x => x.Content).NotNull();
-        RuleFor(x => x.ContentLength).GreaterThan(0);
         RuleFor(x => x.IdempotencyKey).NotEmpty();
     }
 }
