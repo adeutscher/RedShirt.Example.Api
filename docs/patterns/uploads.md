@@ -322,15 +322,39 @@ presigned URL returned by the API rather than adding a dedicated “download byt
 
 In this template, validation is handled by a background process on the API server. See [background-events](./background-events.md) for more information on background events' overall structuring.
 
-Since this is only a general template, validation is very simple: A file is valid if it contains the plaintext word 'potato'.
+Since this is only a general template, validation is very simple. An upload is approved when both of these hold:
 
-The actual file-checking logic is located in the `BackgroundJobs.Runner` project, mainly through `ValidateUploadJobHandler`. The handler leans on a service that is implemented by a CQRS service in the `Core` project.
+* The content contains the plaintext word 'potato', in any case. The file is read as UTF-8 text in chunks, so a large
+  file is never loaded whole.
+* The content's SHA-256 matches the checksum declared when the upload started. The content is hashed in the same pass
+  as the word check (see [Declared Checksums](#declared-checksums)).
+
+The actual file-checking logic is located in the `BackgroundJobs.Logic` project, mainly through `ValidateUploadJobHandler`. The handler leans on a service that is implemented by a CQRS service in the `Core` project.
+
+### Job Flow
+
+1. Completing an upload records a `Completed` event, and `UploadEventBroadcaster` submits a validation job. The upload
+   is `NotValidated`.
+2. `ValidateUploadJobHandler` inspects and hashes the content, then submits a verdict. The upload moves to `Verified`
+   or `Rejected`.
+3. An approved verdict submits a move job. `MoveUploadJobHandler` copies the object to the verified bucket, reports the
+   move, then deletes the original. The upload moves to `Stored`. Files over 5 GiB are copied in parts (see
+   [Copying Large Files to the Verified Bucket](#copying-large-files-to-the-verified-bucket)).
+
+Notes:
+
+* Repeating a job is harmless. A validation job for an upload that is no longer waiting for a verdict succeeds without
+  doing anything, and each step of a move can be repeated.
+* Jobs are submitted after the event is saved, not in the same transaction. If submission fails, the upload stays
+  `NotValidated` or `Verified`. A verdict or move report can still be posted by hand through POST
+  `/uploads/{id}/verdicts` or POST `/uploads/{id}/move-reports`.
 
 ### Migration to JobWorker
 
 If you wish to move your applied API's background events handling to an external worker like an applied [JobWorker template](https://github.com/adeutscher/RedShirt.Example.JobWorker), then you will need to:
 
-* Expose endpoints for getting information that the template currently accesses through the CQRS handlers:
+* Change the API's `BackgroundJobSubmitter` to send jobs to the JobWorker's queue. See [Migration Actions](./background-events.md#migration-actions) for the general steps.
+* Call the API's existing endpoints in place of the CQRS handlers the template uses now:
     * Validation (`IUploadValidationService`):
         * GET `/uploads/{id}` for the upload's state and declared SHA-256 checksum.
         * GET `/uploads/{id}/download-link` for a presigned URL to read the content.
@@ -341,6 +365,8 @@ If you wish to move your applied API's background events handling to an external
         * Storage APIs for the copy and delete, which go to storage directly rather than through the API.
         * POST `/uploads/{id}/move-reports` to report the move. Copy, report, then delete, so every step can be
           repeated.
+* In the JobWorker, implement `IUploadValidationService` and the move job's `IUploadStorageService` with a connector
+  to those endpoints.
 * Create a system user with the authorization to work with validations.
 * Pivot to using presigned URLs to download the pending file, as a user would.
 
