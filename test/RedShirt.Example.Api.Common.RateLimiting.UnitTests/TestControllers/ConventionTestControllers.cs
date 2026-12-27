@@ -28,16 +28,16 @@ public class ControllerPolicyConventionTestController : ControllerBase
         return Ok();
     }
 
-    [HttpGet("action-policy")]
-    [EnableRateLimiting(ConventionTestPolicies.Action)]
-    public IActionResult GetWithActionPolicy()
+    [HttpGet("disabled")]
+    [DisableRateLimiting]
+    public IActionResult GetDisabled()
     {
         return Ok();
     }
 
-    [HttpGet("disabled")]
-    [DisableRateLimiting]
-    public IActionResult GetDisabled()
+    [HttpGet("action-policy")]
+    [EnableRateLimiting(ConventionTestPolicies.Action)]
+    public IActionResult GetWithActionPolicy()
     {
         return Ok();
     }

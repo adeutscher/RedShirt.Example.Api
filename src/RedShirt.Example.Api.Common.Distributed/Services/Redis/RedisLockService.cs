@@ -37,7 +37,7 @@ internal sealed class RedisLockService(
         try
         {
             return new DistributedLock(retryWrapper,
-                await redisLock.TryAcquireAsync(cancellationToken: cancellationToken));
+                await redisLock.TryAcquireAsync(cancellationToken: constrainedCompositeCts.Token));
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

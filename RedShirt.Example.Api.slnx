@@ -67,6 +67,14 @@
                 Path="src/RedShirt.Example.Api.Common.Azure.KeyVaultSecretManager/RedShirt.Example.Api.Common.Azure.KeyVaultSecretManager.csproj"/>
         <Project Path="src/RedShirt.Example.Api.Common.Azure/RedShirt.Example.Api.Common.Azure.csproj"/>
     </Folder>
+    <Folder Name="/src/common/hashicorp/">
+        <Project
+                Path="src/RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager/RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.csproj"/>
+    </Folder>
+    <Folder Name="/src/common/infisical/">
+        <Project
+                Path="src/RedShirt.Example.Api.Common.Infisical.SecretManager/RedShirt.Example.Api.Common.Infisical.SecretManager.csproj"/>
+    </Folder>
     <Folder Name="/src/connectors/">
         <Project Path="src/RedShirt.Example.Api.Connectors.Bar.Core/RedShirt.Example.Api.Connectors.Bar.Core.csproj"/>
         <Project
@@ -159,6 +167,10 @@
                 Path="test/RedShirt.Example.Api.Common.Distributed.UnitTests/RedShirt.Example.Api.Common.Distributed.UnitTests.csproj"/>
         <Project
                 Path="test/RedShirt.Example.Api.Common.Docker.SecretManager.UnitTests/RedShirt.Example.Api.Common.Docker.SecretManager.UnitTests.csproj"/>
+        <Project
+                Path="test/RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.UnitTests/RedShirt.Example.Api.Common.HashiCorp.VaultSecretManager.UnitTests.csproj"/>
+        <Project
+                Path="test/RedShirt.Example.Api.Common.Infisical.SecretManager.UnitTests/RedShirt.Example.Api.Common.Infisical.SecretManager.UnitTests.csproj"/>
         <Project
                 Path="test/RedShirt.Example.Api.Common.RateLimiting.UnitTests/RedShirt.Example.Api.Common.RateLimiting.UnitTests.csproj"/>
         <Project
