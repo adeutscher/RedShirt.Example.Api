@@ -281,23 +281,6 @@ How it worked:
 The costs that led to presigned uploads: every byte passed through the API process, a slow client held a request open
 for the whole transfer, and a dropped connection meant starting the whole file again.
 
-## Verification
-
-As described above, uploads go directly into storage without immediate verification. Instead, that duty is
-delegated to background jobs. The intent is that items should be verified before any further execution is performed
-on them.
-
-Background work is started by upload events through an implementation of the `IUploadEventBroadcaster` interface
-(defined in the `RedShirt.Example.Api.Upload.Core` project). The baseline version of this template turns those events
-into background jobs that run inside the API, rather than sending them to an external worker (see
-[Validation](#validation)). This decision was made for the following reasons:
-
-* The general template does not want to commit to a specific messaging technology.
-* Handling of queued messages is more in the domain of
-  the [RedShirt.Example.JobWorker Template](https://github.com/adeutscher/RedShirt.Example.JobWorker).
-
-For information on testing uploads, see the [test/local README](../../test/local/README.md#uploads).
-
 ## Presigned Download URLs
 
 Large files should not be streamed back through the API on every download. Instead, the GET
@@ -318,6 +301,23 @@ Download links include a `Content-Disposition` header suggesting the original
 
 The Compose stack for local testing uses MiniStack with path-style S3 access. Workers and tests should download via the
 presigned URL returned by the API rather than adding a dedicated “download bytes” API route.
+
+## Verification
+
+As described above, uploads go directly into storage without immediate verification. Instead, that duty is
+delegated to background jobs. The intent is that items should be verified before any further execution is performed
+on them.
+
+Background work is started by upload events through an implementation of the `IUploadEventBroadcaster` interface
+(defined in the `RedShirt.Example.Api.Upload.Core` project). The baseline version of this template turns those events
+into background jobs that run inside the API, rather than sending them to an external worker (see
+[Validation](#validation)). This decision was made for the following reasons:
+
+* The general template does not want to commit to a specific messaging technology.
+* Handling of queued messages is more in the domain of
+  the [RedShirt.Example.JobWorker Template](https://github.com/adeutscher/RedShirt.Example.JobWorker).
+
+For information on testing uploads, see the [test/local README](../../test/local/README.md#uploads).
 
 ## Validation
 
