@@ -284,13 +284,13 @@ for the whole transfer, and a dropped connection meant starting the whole file a
 ## Verification
 
 As described above, uploads go directly into storage without immediate verification. Instead, that duty is
-delegated to downstream workers. The intent is that items should be verified before any further execution is performed
+delegated to background jobs. The intent is that items should be verified before any further execution is performed
 on them.
 
-In an applied version of this template, it is expected that the back-end worker be notified of upload events through an
-implementation of the `IUploadEventBroadcaster` interface (defined in the `RedShirt.Example.Upload.Core` project). The
-baseline version of this template performs these duties using mock scripts. This decision was made for the following
-reasons:
+Background work is started by upload events through an implementation of the `IUploadEventBroadcaster` interface
+(defined in the `RedShirt.Example.Api.Upload.Core` project). The baseline version of this template turns those events
+into background jobs that run inside the API, rather than sending them to an external worker (see
+[Validation](#validation)). This decision was made for the following reasons:
 
 * The general template does not want to commit to a specific messaging technology.
 * Handling of queued messages is more in the domain of
