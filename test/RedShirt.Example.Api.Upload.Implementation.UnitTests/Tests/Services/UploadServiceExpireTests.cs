@@ -31,26 +31,6 @@ public class UploadServiceExpireTests
     private readonly Mock<IAbstractedLockService> _lockService = new();
     private readonly Mock<IUploadRepository> _repository = new();
 
-    public UploadServiceExpireTests()
-    {
-        _lock.SetupGet(x => x.IsAcquired).Returns(true);
-        _lockService.Setup(x => x.GetLockAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_lock.Object);
-        _repository.Setup(x => x.AppendEventAsync(UploadId, UploadEventType.Expired, It.IsAny<object>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new UploadSummaryModel
-            {
-                Id = UploadId,
-                DateCreatedUtc = DateTime.UtcNow,
-                DateUpdatedUtc = DateTime.UtcNow,
-                UploadedByUserId = "user-id",
-                State = UploadState.Expired,
-                FileName = "file.txt",
-                IsValidated = false,
-                IsRejected = false
-            });
-    }
-
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
     private static UploadAggregate SinglePutUploading => UploadAggregateTestSupport.Rehydrate(UploadId,
@@ -75,6 +55,48 @@ public class UploadServiceExpireTests
         _fileStorage.VerifyNoOtherCalls();
     }
 
+    public UploadServiceExpireTests()
+    {
+        _lock.SetupGet(x => x.IsAcquired).Returns(true);
+        _lockService.Setup(x => x.GetLockAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_lock.Object);
+        _repository.Setup(x => x.AppendEventAsync(UploadId, UploadEventType.Expired, It.IsAny<object>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UploadSummaryModel
+            {
+                Id = UploadId,
+                DateCreatedUtc = DateTime.UtcNow,
+                DateUpdatedUtc = DateTime.UtcNow,
+                UploadedByUserId = "user-id",
+                State = UploadState.Expired,
+                FileName = "file.txt",
+                IsValidated = false,
+                IsRejected = false
+            });
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhenExpired_ThrowsBadRequestException()
+    {
+        var expired = UploadAggregateTestSupport.Rehydrate(UploadId,
+            UploadAggregateTestSupport.CreatedPresigned(UploadId, Key, 1024, 1024, 1),
+            UploadAggregateTestSupport.Expired(UploadId));
+
+        await Assert.ThrowsAsync<BadRequestException>(() => CreateService(expired).DeleteAsync(UploadId, Token));
+
+        VerifyNotExpired();
+    }
+
+    [Fact]
+    public async Task ExpireAsync_ForMultipart_AbortsMultipartUpload()
+    {
+        await CreateService(MultipartUploading).ExpireAsync(UploadId, PastCutoff, Token);
+
+        _fileStorage.Verify(x => x.AbortMultipartUploadAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()),
+            Times.Once);
+        _fileStorage.Verify(x => x.DeleteAsync(Bucket, Key, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task ExpireAsync_ForSinglePut_DeletesObject_RecordsAndBroadcastsExpiry()
     {
@@ -94,16 +116,6 @@ public class UploadServiceExpireTests
     }
 
     [Fact]
-    public async Task ExpireAsync_ForMultipart_AbortsMultipartUpload()
-    {
-        await CreateService(MultipartUploading).ExpireAsync(UploadId, PastCutoff, Token);
-
-        _fileStorage.Verify(x => x.AbortMultipartUploadAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()),
-            Times.Once);
-        _fileStorage.Verify(x => x.DeleteAsync(Bucket, Key, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task ExpireAsync_ForStreamedUploadLeftUploading_RecordsExpiryWithoutTouchingStorage()
     {
         var aggregate = UploadAggregateTestSupport.Rehydrate(UploadId, UploadAggregateTestSupport.Created(UploadId));
@@ -113,6 +125,19 @@ public class UploadServiceExpireTests
         _fileStorage.VerifyNoOtherCalls();
         _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Expired, It.IsAny<object>(),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ExpireAsync_WhenAlreadyExpired_ThrowsConflictException()
+    {
+        var expired = UploadAggregateTestSupport.Rehydrate(UploadId,
+            UploadAggregateTestSupport.CreatedPresigned(UploadId, Key, 1024, 1024, 1),
+            UploadAggregateTestSupport.Expired(UploadId));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            CreateService(expired).ExpireAsync(UploadId, PastCutoff, Token));
+
+        VerifyNotExpired();
     }
 
     [Fact]
@@ -130,15 +155,15 @@ public class UploadServiceExpireTests
     }
 
     [Fact]
-    public async Task ExpireAsync_WhenAlreadyExpired_ThrowsConflictException()
+    public async Task ExpireAsync_WhenCompletionHoldsLock_ThrowsConflictException_WithoutReading()
     {
-        var expired = UploadAggregateTestSupport.Rehydrate(UploadId,
-            UploadAggregateTestSupport.CreatedPresigned(UploadId, Key, 1024, 1024, 1),
-            UploadAggregateTestSupport.Expired(UploadId));
+        _lock.SetupGet(x => x.IsAcquired).Returns(false);
 
         await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService(expired).ExpireAsync(UploadId, PastCutoff, Token));
+            CreateService(SinglePutUploading).ExpireAsync(UploadId, PastCutoff, Token));
 
+        _repository.Verify(x => x.GetAggregateFromEventsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
         VerifyNotExpired();
     }
 
@@ -161,19 +186,6 @@ public class UploadServiceExpireTests
     }
 
     [Fact]
-    public async Task ExpireAsync_WhenCompletionHoldsLock_ThrowsConflictException_WithoutReading()
-    {
-        _lock.SetupGet(x => x.IsAcquired).Returns(false);
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService(SinglePutUploading).ExpireAsync(UploadId, PastCutoff, Token));
-
-        _repository.Verify(x => x.GetAggregateFromEventsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-        VerifyNotExpired();
-    }
-
-    [Fact]
     public async Task ExpireAsync_WhenStorageFails_DoesNotRecordExpiry_AndUnlocks()
     {
         _fileStorage.Setup(x => x.DeleteAsync(Bucket, Key, It.IsAny<CancellationToken>()))
@@ -185,18 +197,6 @@ public class UploadServiceExpireTests
         _repository.Verify(x => x.AppendEventAsync(It.IsAny<Guid>(), It.IsAny<UploadEventType>(), It.IsAny<object>(),
             It.IsAny<CancellationToken>()), Times.Never);
         _lock.Verify(x => x.UnlockAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_WhenExpired_ThrowsBadRequestException()
-    {
-        var expired = UploadAggregateTestSupport.Rehydrate(UploadId,
-            UploadAggregateTestSupport.CreatedPresigned(UploadId, Key, 1024, 1024, 1),
-            UploadAggregateTestSupport.Expired(UploadId));
-
-        await Assert.ThrowsAsync<BadRequestException>(() => CreateService(expired).DeleteAsync(UploadId, Token));
-
-        VerifyNotExpired();
     }
 
     [Fact]

@@ -7,9 +7,8 @@ namespace RedShirt.Example.Api.Upload.Implementation.UnitTests.Support;
 
 internal static class UploadAggregateTestSupport
 {
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-
     internal const string Checksum = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     internal static (UploadEventType EventType, object Payload) Completed(
         Guid uploadId,
@@ -68,6 +67,11 @@ internal static class UploadAggregateTestSupport
         });
     }
 
+    internal static (UploadEventType EventType, object Payload) Expired(Guid uploadId)
+    {
+        return (UploadEventType.Expired, new UploadExpiredEvent {UploadId = uploadId});
+    }
+
     internal static UploadAggregate Rehydrate(
         Guid uploadId,
         params (UploadEventType EventType, object Payload)[] events)
@@ -94,11 +98,6 @@ internal static class UploadAggregateTestSupport
             UploadId = uploadId,
             VerifiedStorageObjectKey = verifiedStorageObjectKey
         });
-    }
-
-    internal static (UploadEventType EventType, object Payload) Expired(Guid uploadId)
-    {
-        return (UploadEventType.Expired, new UploadExpiredEvent {UploadId = uploadId});
     }
 
     internal static (UploadEventType EventType, object Payload) Validated(Guid uploadId)

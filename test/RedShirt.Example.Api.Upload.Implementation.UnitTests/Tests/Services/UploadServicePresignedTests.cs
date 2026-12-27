@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using RedShirt.Example.Api.Common.Distributed.Models;
 using RedShirt.Example.Api.Common.Distributed.Services.Abstractions;
 using RedShirt.Example.Api.Common.Exceptions.Responses;
@@ -33,23 +32,6 @@ public class UploadServicePresignedTests
     private readonly Mock<IAbstractedLockService> _lockService = new();
     private readonly Mock<IUploadRepository> _repository = new();
 
-    public UploadServicePresignedTests()
-    {
-        _lock.SetupGet(x => x.IsAcquired).Returns(true);
-        _lockService.Setup(x => x.GetLockAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(_lock.Object);
-        _repository.Setup(x => x.AppendEventAsync(UploadId, It.IsAny<UploadEventType>(), It.IsAny<object>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Summary(UploadState.NotValidated));
-        _fileStorage.Setup(x => x.GetPresignedUploadUrlAsync(Bucket, It.IsAny<string>(), It.IsAny<TimeSpan>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync("http://storage.test/single");
-        _fileStorage.Setup(x => x.GetPresignedPartUploadUrlAsync(Bucket, It.IsAny<string>(), It.IsAny<string>(),
-                It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string _, string _, string _, int partNumber, TimeSpan _, CancellationToken _) =>
-                $"http://storage.test/part-{partNumber}");
-    }
-
     private static UploadAggregate SinglePutUploading => UploadAggregateTestSupport.Rehydrate(UploadId,
         UploadAggregateTestSupport.CreatedPresigned(UploadId, Key, 1024, 1024, 1));
 
@@ -71,13 +53,16 @@ public class UploadServicePresignedTests
         };
     }
 
-    private static UploadOptions Options(long threshold = 1_000_000) => new()
+    private static UploadOptions Options(long threshold = 1_000_000)
     {
-        BucketUnverifiedItems = Bucket,
-        BucketVerifiedItems = "verified-uploads",
-        MultipartThresholdBytes = threshold,
-        MultipartPartSizeBytes = PartSize
-    };
+        return new UploadOptions
+        {
+            BucketUnverifiedItems = Bucket,
+            BucketVerifiedItems = "verified-uploads",
+            MultipartThresholdBytes = threshold,
+            MultipartPartSizeBytes = PartSize
+        };
+    }
 
     private UploadService CreateService(UploadAggregate? aggregate = null, UploadOptions? options = null)
     {
@@ -105,34 +90,155 @@ public class UploadServicePresignedTests
         };
     }
 
-    [Theory]
-    [InlineData(1, false, 1)]
-    [InlineData(1_000_000, false, 1)]
-    [InlineData(1_000_001, true, 1)]
-    [InlineData(PartSize * 3, true, 3)]
-    [InlineData(PartSize * 3 + 1, true, 4)]
-    public void PlanParts_SplitsAboveThreshold(long fileSizeBytes, bool isMultipart, int partCount)
+    public UploadServicePresignedTests()
     {
-        var plan = UploadService.PlanParts(fileSizeBytes, Options());
-
-        Assert.Equal(isMultipart, plan.IsMultipart);
-        Assert.Equal(partCount, plan.PartCount);
-        Assert.Equal(isMultipart ? PartSize : fileSizeBytes, plan.PartSizeBytes);
+        _lock.SetupGet(x => x.IsAcquired).Returns(true);
+        _lockService.Setup(x => x.GetLockAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(_lock.Object);
+        _repository.Setup(x => x.AppendEventAsync(UploadId, It.IsAny<UploadEventType>(), It.IsAny<object>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(Summary(UploadState.NotValidated));
+        _fileStorage.Setup(x => x.GetPresignedUploadUrlAsync(Bucket, It.IsAny<string>(), It.IsAny<TimeSpan>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync("http://storage.test/single");
+        _fileStorage.Setup(x => x.GetPresignedPartUploadUrlAsync(Bucket, It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<int>(), It.IsAny<TimeSpan>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, string _, string _, int partNumber, TimeSpan _, CancellationToken _) =>
+                $"http://storage.test/part-{partNumber}");
     }
 
     [Fact]
-    public void PlanParts_WhenTooManyParts_ThrowsBadRequestException()
+    public async Task CompleteAsync_ForMultipart_JoinsParts()
     {
-        Assert.Throws<BadRequestException>(() =>
-            UploadService.PlanParts(PartSize * UploadOptions.MaxParts + 1, Options()));
+        IReadOnlyList<FileStoragePart> parts =
+        [
+            new(2, PartSize, "etag-2"),
+            new(1, PartSize, "etag-1"),
+            new(3, 100, "etag-3")
+        ];
+        _fileStorage.Setup(x => x.ListPartsAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(parts);
+        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MultipartFileSize);
+
+        await CreateService(MultipartUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken);
+
+        _fileStorage.Verify(x => x.CompleteMultipartUploadAsync(Bucket, Key, MultipartId,
+            It.Is<IReadOnlyList<FileStoragePart>>(p => p.Count == 3), It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Completed, It.IsAny<object>(),
+            It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
-    public void PlanParts_WhenPartSizeMisconfigured_ThrowsInvalidOperationException()
+    public async Task CompleteAsync_ForSinglePut_RecordsCompletedEvent_WithDeclaredDetails()
     {
-        var options = new UploadOptions {MultipartThresholdBytes = 10, MultipartPartSizeBytes = 1024};
+        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>())).ReturnsAsync(1024);
 
-        Assert.Throws<InvalidOperationException>(() => UploadService.PlanParts(100, options));
+        await CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken);
+
+        _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Completed,
+            It.Is<UploadCompletedEvent>(e => e.StorageObjectKey == Key
+                                             && e.FileSizeBytes == 1024
+                                             && e.Sha256Checksum == UploadAggregateTestSupport.Checksum),
+            It.IsAny<CancellationToken>()), Times.Once);
+        _broadcaster.Verify(x => x.BroadcastUploadCompletedAsync(It.IsAny<UploadCompletedEvent>(),
+            It.IsAny<UploadSummaryModel>(), It.IsAny<CancellationToken>()), Times.Once);
+        _lock.Verify(x => x.UnlockAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenLockHeldElsewhere_ThrowsConflictException()
+    {
+        _lock.SetupGet(x => x.IsAcquired).Returns(false);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
+
+        _repository.Verify(x => x.GetAggregateFromEventsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenNothingUploaded_ThrowsConflictException()
+    {
+        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long?) null);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
+
+        _repository.Verify(x => x.AppendEventAsync(It.IsAny<Guid>(), It.IsAny<UploadEventType>(),
+            It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
+        _lock.Verify(x => x.UnlockAsync(It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenPartMissingOrShort_ThrowsConflictNamingParts()
+    {
+        IReadOnlyList<FileStoragePart> parts =
+        [
+            new(1, PartSize, "etag-1"),
+            new(3, 99, "etag-3")
+        ];
+        _fileStorage.Setup(x => x.ListPartsAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(parts);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            CreateService(MultipartUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
+
+        Assert.Contains("2, 3", exception.Message);
+        _fileStorage.Verify(x => x.CompleteMultipartUploadAsync(It.IsAny<string>(), It.IsAny<string>(),
+                It.IsAny<string>(), It.IsAny<IReadOnlyList<FileStoragePart>>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenStorageAlreadyJoinedParts_ChecksObjectAndRecordsEvent()
+    {
+        // A previous completion joined the parts but failed before recording the event.
+        _fileStorage.Setup(x => x.ListPartsAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<FileStoragePart>?) null);
+        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MultipartFileSize);
+
+        await CreateService(MultipartUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken);
+
+        _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Completed, It.IsAny<object>(),
+            It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task CompleteAsync_WhenStoredSizeDiffers_ThrowsConflictException()
+    {
+        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>())).ReturnsAsync(1000);
+
+        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
+            CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
+
+        Assert.Contains("1000", exception.Message);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ForLargeFile_StartsMultipartUpload_AndSignsEveryPart()
+    {
+        _fileStorage.Setup(x => x.StartMultipartUploadAsync(Bucket, It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(MultipartId);
+        _repository.Setup(x => x.AppendEventAsync(It.IsAny<Guid>(), UploadEventType.Created, It.IsAny<object>(),
+                It.IsAny<CancellationToken>()))
+            .Callback<Guid, UploadEventType, object, CancellationToken>((id, _, payload, _) =>
+                _repository.Setup(x => x.GetAggregateFromEventsAsync(id, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(UploadAggregateTestSupport.Rehydrate(id, (UploadEventType.Created, payload))))
+            .ReturnsAsync(Summary(UploadState.Uploading));
+
+        var result = await CreateService(options: Options(PartSize))
+            .CreateAsync(CreateRequest(MultipartFileSize), TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsMultipart);
+        Assert.Equal(3, result.PartCount);
+        Assert.Equal([1, 2, 3], result.Parts.Select(p => p.PartNumber));
+        Assert.Equal([0, PartSize, PartSize * 2], result.Parts.Select(p => p.OffsetBytes));
+        Assert.Equal([PartSize, PartSize, 100L], result.Parts.Select(p => p.SizeBytes));
+        Assert.Equal("http://storage.test/part-3", result.Parts[2].UploadUrl);
     }
 
     [Fact]
@@ -167,29 +273,6 @@ public class UploadServicePresignedTests
     }
 
     [Fact]
-    public async Task CreateAsync_ForLargeFile_StartsMultipartUpload_AndSignsEveryPart()
-    {
-        _fileStorage.Setup(x => x.StartMultipartUploadAsync(Bucket, It.IsAny<string>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MultipartId);
-        _repository.Setup(x => x.AppendEventAsync(It.IsAny<Guid>(), UploadEventType.Created, It.IsAny<object>(),
-                It.IsAny<CancellationToken>()))
-            .Callback<Guid, UploadEventType, object, CancellationToken>((id, _, payload, _) =>
-                _repository.Setup(x => x.GetAggregateFromEventsAsync(id, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync(UploadAggregateTestSupport.Rehydrate(id, (UploadEventType.Created, payload))))
-            .ReturnsAsync(Summary(UploadState.Uploading));
-
-        var result = await CreateService(options: Options(PartSize))
-            .CreateAsync(CreateRequest(MultipartFileSize), TestContext.Current.CancellationToken);
-
-        Assert.True(result.IsMultipart);
-        Assert.Equal(3, result.PartCount);
-        Assert.Equal([1, 2, 3], result.Parts.Select(p => p.PartNumber));
-        Assert.Equal([0, PartSize, PartSize * 2], result.Parts.Select(p => p.OffsetBytes));
-        Assert.Equal([PartSize, PartSize, 100L], result.Parts.Select(p => p.SizeBytes));
-        Assert.Equal("http://storage.test/part-3", result.Parts[2].UploadUrl);
-    }
-
-    [Fact]
     public async Task CreateAsync_WhenRecordingFails_AbortsMultipartUpload()
     {
         _fileStorage.Setup(x => x.StartMultipartUploadAsync(Bucket, It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -203,6 +286,19 @@ public class UploadServicePresignedTests
 
         _fileStorage.Verify(x => x.AbortMultipartUploadAsync(Bucket, It.IsAny<string>(), MultipartId,
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_WhileUploading_AbortsMultipartUpload()
+    {
+        _broadcaster.Setup(x => x.BroadcastUploadDeletedAsync(It.IsAny<UploadDeletedEvent>(),
+            It.IsAny<UploadSummaryModel>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
+
+        await CreateService(MultipartUploading).DeleteAsync(UploadId, TestContext.Current.CancellationToken);
+
+        _fileStorage.Verify(x => x.AbortMultipartUploadAsync(Bucket, Key, MultipartId,
+            It.IsAny<CancellationToken>()), Times.Once);
+        _fileStorage.Verify(x => x.DeleteAsync(Bucket, Key, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -244,127 +340,33 @@ public class UploadServicePresignedTests
             new UploadServiceUploadLinksRequest {UploadId = UploadId}, TestContext.Current.CancellationToken));
     }
 
-    [Fact]
-    public async Task CompleteAsync_ForSinglePut_RecordsCompletedEvent_WithDeclaredDetails()
+    [Theory]
+    [InlineData(1, false, 1)]
+    [InlineData(1_000_000, false, 1)]
+    [InlineData(1_000_001, true, 1)]
+    [InlineData(PartSize * 3, true, 3)]
+    [InlineData(PartSize * 3 + 1, true, 4)]
+    public void PlanParts_SplitsAboveThreshold(long fileSizeBytes, bool isMultipart, int partCount)
     {
-        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>())).ReturnsAsync(1024);
+        var plan = UploadService.PlanParts(fileSizeBytes, Options());
 
-        await CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken);
-
-        _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Completed,
-            It.Is<UploadCompletedEvent>(e => e.StorageObjectKey == Key
-                                             && e.FileSizeBytes == 1024
-                                             && e.Sha256Checksum == UploadAggregateTestSupport.Checksum),
-            It.IsAny<CancellationToken>()), Times.Once);
-        _broadcaster.Verify(x => x.BroadcastUploadCompletedAsync(It.IsAny<UploadCompletedEvent>(),
-            It.IsAny<UploadSummaryModel>(), It.IsAny<CancellationToken>()), Times.Once);
-        _lock.Verify(x => x.UnlockAsync(It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Equal(isMultipart, plan.IsMultipart);
+        Assert.Equal(partCount, plan.PartCount);
+        Assert.Equal(isMultipart ? PartSize : fileSizeBytes, plan.PartSizeBytes);
     }
 
     [Fact]
-    public async Task CompleteAsync_WhenNothingUploaded_ThrowsConflictException()
+    public void PlanParts_WhenPartSizeMisconfigured_ThrowsInvalidOperationException()
     {
-        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((long?) null);
+        var options = new UploadOptions {MultipartThresholdBytes = 10, MultipartPartSizeBytes = 1024};
 
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
-
-        _repository.Verify(x => x.AppendEventAsync(It.IsAny<Guid>(), It.IsAny<UploadEventType>(),
-            It.IsAny<object>(), It.IsAny<CancellationToken>()), Times.Never);
-        _lock.Verify(x => x.UnlockAsync(It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Throws<InvalidOperationException>(() => UploadService.PlanParts(100, options));
     }
 
     [Fact]
-    public async Task CompleteAsync_WhenStoredSizeDiffers_ThrowsConflictException()
+    public void PlanParts_WhenTooManyParts_ThrowsBadRequestException()
     {
-        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>())).ReturnsAsync(1000);
-
-        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
-
-        Assert.Contains("1000", exception.Message);
-    }
-
-    [Fact]
-    public async Task CompleteAsync_ForMultipart_JoinsParts()
-    {
-        IReadOnlyList<FileStoragePart> parts =
-        [
-            new(2, PartSize, "etag-2"),
-            new(1, PartSize, "etag-1"),
-            new(3, 100, "etag-3")
-        ];
-        _fileStorage.Setup(x => x.ListPartsAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(parts);
-        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MultipartFileSize);
-
-        await CreateService(MultipartUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken);
-
-        _fileStorage.Verify(x => x.CompleteMultipartUploadAsync(Bucket, Key, MultipartId,
-            It.Is<IReadOnlyList<FileStoragePart>>(p => p.Count == 3), It.IsAny<CancellationToken>()), Times.Once);
-        _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Completed, It.IsAny<object>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task CompleteAsync_WhenPartMissingOrShort_ThrowsConflictNamingParts()
-    {
-        IReadOnlyList<FileStoragePart> parts =
-        [
-            new(1, PartSize, "etag-1"),
-            new(3, 99, "etag-3")
-        ];
-        _fileStorage.Setup(x => x.ListPartsAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(parts);
-
-        var exception = await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService(MultipartUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
-
-        Assert.Contains("2, 3", exception.Message);
-        _fileStorage.Verify(x => x.CompleteMultipartUploadAsync(It.IsAny<string>(), It.IsAny<string>(),
-            It.IsAny<string>(), It.IsAny<IReadOnlyList<FileStoragePart>>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    public async Task CompleteAsync_WhenStorageAlreadyJoinedParts_ChecksObjectAndRecordsEvent()
-    {
-        // A previous completion joined the parts but failed before recording the event.
-        _fileStorage.Setup(x => x.ListPartsAsync(Bucket, Key, MultipartId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync((IReadOnlyList<FileStoragePart>?) null);
-        _fileStorage.Setup(x => x.GetObjectSizeAsync(Bucket, Key, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(MultipartFileSize);
-
-        await CreateService(MultipartUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken);
-
-        _repository.Verify(x => x.AppendEventAsync(UploadId, UploadEventType.Completed, It.IsAny<object>(),
-            It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task CompleteAsync_WhenLockHeldElsewhere_ThrowsConflictException()
-    {
-        _lock.SetupGet(x => x.IsAcquired).Returns(false);
-
-        await Assert.ThrowsAsync<ConflictException>(() =>
-            CreateService(SinglePutUploading).CompleteAsync(UploadId, TestContext.Current.CancellationToken));
-
-        _repository.Verify(x => x.GetAggregateFromEventsAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_WhileUploading_AbortsMultipartUpload()
-    {
-        _broadcaster.Setup(x => x.BroadcastUploadDeletedAsync(It.IsAny<UploadDeletedEvent>(),
-            It.IsAny<UploadSummaryModel>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
-
-        await CreateService(MultipartUploading).DeleteAsync(UploadId, TestContext.Current.CancellationToken);
-
-        _fileStorage.Verify(x => x.AbortMultipartUploadAsync(Bucket, Key, MultipartId,
-            It.IsAny<CancellationToken>()), Times.Once);
-        _fileStorage.Verify(x => x.DeleteAsync(Bucket, Key, It.IsAny<CancellationToken>()), Times.Once);
+        Assert.Throws<BadRequestException>(() =>
+            UploadService.PlanParts(PartSize * UploadOptions.MaxParts + 1, Options()));
     }
 }

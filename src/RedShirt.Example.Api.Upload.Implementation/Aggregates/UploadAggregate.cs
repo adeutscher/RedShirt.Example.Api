@@ -161,11 +161,6 @@ internal sealed class UploadAggregate
         return Math.Min(PartSizeBytes!.Value, DeclaredFileSizeBytes!.Value - offset);
     }
 
-    public long PartOffsetBytes(int partNumber)
-    {
-        return (partNumber - 1) * PartSizeBytes!.Value;
-    }
-
     public static UploadAggregate FromEvents(IEnumerable<UploadEventEntity> events)
     {
         var aggregate = new UploadAggregate();
@@ -175,6 +170,11 @@ internal sealed class UploadAggregate
         }
 
         return aggregate;
+    }
+
+    public long PartOffsetBytes(int partNumber)
+    {
+        return (partNumber - 1) * PartSizeBytes!.Value;
     }
 
     public string ResolveDownloadObjectKey()

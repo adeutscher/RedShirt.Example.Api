@@ -18,6 +18,16 @@ public class ServiceCollectionExtensionsTests
         return provider.GetRequiredService<IOptions<BackgroundJobCleanupOptions>>().Value;
     }
 
+    private static UploadCleanupOptions GetUploadCleanupOptions(Dictionary<string, string?> settings)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        using var provider = new ServiceCollection()
+            .Configure<UploadOptions>(configuration.GetSection(UploadOptions.ConfigurationSectionName))
+            .AddUploadCleanup(configuration)
+            .BuildServiceProvider();
+        return provider.GetRequiredService<IOptions<UploadCleanupOptions>>().Value;
+    }
+
     [Fact]
     public void AddBackgroundJobCleanup_BindsSettings()
     {
@@ -53,16 +63,6 @@ public class ServiceCollectionExtensionsTests
         }));
     }
 
-    private static UploadCleanupOptions GetUploadCleanupOptions(Dictionary<string, string?> settings)
-    {
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
-        using var provider = new ServiceCollection()
-            .Configure<UploadOptions>(configuration.GetSection(UploadOptions.ConfigurationSectionName))
-            .AddUploadCleanup(configuration)
-            .BuildServiceProvider();
-        return provider.GetRequiredService<IOptions<UploadCleanupOptions>>().Value;
-    }
-
     [Fact]
     public void AddUploadCleanup_BindsSettings()
     {
@@ -85,6 +85,17 @@ public class ServiceCollectionExtensionsTests
         Assert.Equal(24, options.AbandonedUploadExpiryHours);
     }
 
+    [Fact]
+    public void AddUploadCleanup_WhenDisabled_IgnoresExpiry()
+    {
+        var options = GetUploadCleanupOptions(new Dictionary<string, string?>
+        {
+            ["Uploads:AbandonedUploadExpiryHours"] = "0"
+        });
+
+        Assert.False(options.CleanupEnabled);
+    }
+
     [Theory]
     [InlineData("0", null)]
     [InlineData("-1", null)]
@@ -99,16 +110,5 @@ public class ServiceCollectionExtensionsTests
             ["Uploads:AbandonedUploadExpiryHours"] = expiryHours,
             ["Uploads:UploadUrlLifetimeMinutes"] = urlLifetimeMinutes
         }));
-    }
-
-    [Fact]
-    public void AddUploadCleanup_WhenDisabled_IgnoresExpiry()
-    {
-        var options = GetUploadCleanupOptions(new Dictionary<string, string?>
-        {
-            ["Uploads:AbandonedUploadExpiryHours"] = "0"
-        });
-
-        Assert.False(options.CleanupEnabled);
     }
 }

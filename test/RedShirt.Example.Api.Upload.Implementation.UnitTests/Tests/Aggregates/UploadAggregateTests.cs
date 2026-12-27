@@ -6,6 +6,23 @@ namespace RedShirt.Example.Api.Upload.Implementation.UnitTests.Tests.Aggregates;
 public class UploadAggregateTests
 {
     [Fact]
+    public void Apply_Expired_SetsStateAndExpiryDate()
+    {
+        var uploadId = Guid.NewGuid();
+        var aggregate = UploadAggregateTestSupport.Rehydrate(
+            uploadId,
+            UploadAggregateTestSupport.CreatedPresigned(uploadId, "user-id/upload-id", 1024, 1024, 1),
+            UploadAggregateTestSupport.Expired(uploadId));
+
+        Assert.Equal(UploadState.Expired, aggregate.State);
+        Assert.False(aggregate.CanBeCompletedByClient);
+        var details = aggregate.ToInternalDetailsModel();
+        Assert.NotNull(details.DateExpiredUtc);
+        Assert.Equal(aggregate.DateUpdatedUtc, details.DateExpiredUtc);
+        Assert.Null(details.DateDeletedUtc);
+    }
+
+    [Fact]
     public void ResolveDownloadObjectKey_WhenNotStored_ReturnsStorageObjectKey()
     {
         var uploadId = Guid.NewGuid();
@@ -68,22 +85,5 @@ public class UploadAggregateTests
 
         Assert.True(aggregate.UsesVerifiedBucket());
         Assert.Equal(UploadState.Stored, aggregate.State);
-    }
-
-    [Fact]
-    public void Apply_Expired_SetsStateAndExpiryDate()
-    {
-        var uploadId = Guid.NewGuid();
-        var aggregate = UploadAggregateTestSupport.Rehydrate(
-            uploadId,
-            UploadAggregateTestSupport.CreatedPresigned(uploadId, "user-id/upload-id", 1024, 1024, 1),
-            UploadAggregateTestSupport.Expired(uploadId));
-
-        Assert.Equal(UploadState.Expired, aggregate.State);
-        Assert.False(aggregate.CanBeCompletedByClient);
-        var details = aggregate.ToInternalDetailsModel();
-        Assert.NotNull(details.DateExpiredUtc);
-        Assert.Equal(aggregate.DateUpdatedUtc, details.DateExpiredUtc);
-        Assert.Null(details.DateDeletedUtc);
     }
 }

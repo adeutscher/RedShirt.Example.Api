@@ -29,6 +29,61 @@ namespace RedShirt.Example.Api.Controllers;
 [ProducesJson]
 public class UploadController : ControllerBase
 {
+    /// <summary>
+    ///     Completes an upload once every part has been sent. The upload moves on to validation.
+    /// </summary>
+    [HttpPost("{id:guid}/completions")]
+    [AuthorizeUploadWrite]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UploadSummaryModel))]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Complete(
+        [FromRoute]
+        Guid id,
+        [FromServices]
+        IGetUploadSummaryQueryHandler getUploadSummaryQueryHandler,
+        [FromServices]
+        IUploadScopedResourceEnforcer uploadScopedResourceEnforcer,
+        [FromServices]
+        ICompleteUploadCommandHandler completeUploadCommandHandler,
+        CancellationToken cancellationToken)
+    {
+        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(id), cancellationToken);
+        await uploadScopedResourceEnforcer.EnsureCanAccessAsync(User, summary.UploadedByUserId);
+        var model = await completeUploadCommandHandler.Handle(new CompleteUploadCommand(id), cancellationToken);
+        return Ok(model);
+    }
+
+    /// <summary>
+    ///     Signs fresh presigned URLs for an upload's parts, for a client whose URLs expired before it finished sending.
+    /// </summary>
+    [HttpPost("{id:guid}/upload-links")]
+    [AuthorizeUploadWrite]
+    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IReadOnlyList<UploadPartLinkModel>))]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateUploadLinks(
+        [FromRoute]
+        Guid id,
+        [FromBody]
+        UploadLinksRequest request,
+        [FromServices]
+        IGetUploadSummaryQueryHandler getUploadSummaryQueryHandler,
+        [FromServices]
+        IUploadScopedResourceEnforcer uploadScopedResourceEnforcer,
+        [FromServices]
+        ICreateUploadLinksCommandHandler createUploadLinksCommandHandler,
+        CancellationToken cancellationToken)
+    {
+        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(id), cancellationToken);
+        await uploadScopedResourceEnforcer.EnsureCanAccessAsync(User, summary.UploadedByUserId);
+        var model = await createUploadLinksCommandHandler.Handle(
+            new CreateUploadLinksCommand(id, request.PartNumbers ?? []),
+            cancellationToken);
+        return Ok(model);
+    }
+
     [HttpDelete("{id:guid}")]
     [AuthorizeUploadWriteOrValidator]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UploadSummaryModel))]
@@ -190,61 +245,6 @@ public class UploadController : ControllerBase
                 HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 string.IsNullOrWhiteSpace(idempotencyKey) ? Guid.NewGuid().ToString() : idempotencyKey),
             cancellationToken);
-        return Ok(model);
-    }
-
-    /// <summary>
-    ///     Signs fresh presigned URLs for an upload's parts, for a client whose URLs expired before it finished sending.
-    /// </summary>
-    [HttpPost("{id:guid}/upload-links")]
-    [AuthorizeUploadWrite]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(IReadOnlyList<UploadPartLinkModel>))]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> CreateUploadLinks(
-        [FromRoute]
-        Guid id,
-        [FromBody]
-        UploadLinksRequest request,
-        [FromServices]
-        IGetUploadSummaryQueryHandler getUploadSummaryQueryHandler,
-        [FromServices]
-        IUploadScopedResourceEnforcer uploadScopedResourceEnforcer,
-        [FromServices]
-        ICreateUploadLinksCommandHandler createUploadLinksCommandHandler,
-        CancellationToken cancellationToken)
-    {
-        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(id), cancellationToken);
-        await uploadScopedResourceEnforcer.EnsureCanAccessAsync(User, summary.UploadedByUserId);
-        var model = await createUploadLinksCommandHandler.Handle(
-            new CreateUploadLinksCommand(id, request.PartNumbers ?? []),
-            cancellationToken);
-        return Ok(model);
-    }
-
-    /// <summary>
-    ///     Completes an upload once every part has been sent. The upload moves on to validation.
-    /// </summary>
-    [HttpPost("{id:guid}/completions")]
-    [AuthorizeUploadWrite]
-    [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(UploadSummaryModel))]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> Complete(
-        [FromRoute]
-        Guid id,
-        [FromServices]
-        IGetUploadSummaryQueryHandler getUploadSummaryQueryHandler,
-        [FromServices]
-        IUploadScopedResourceEnforcer uploadScopedResourceEnforcer,
-        [FromServices]
-        ICompleteUploadCommandHandler completeUploadCommandHandler,
-        CancellationToken cancellationToken)
-    {
-        var summary = await getUploadSummaryQueryHandler.Handle(new GetUploadSummaryQuery(id), cancellationToken);
-        await uploadScopedResourceEnforcer.EnsureCanAccessAsync(User, summary.UploadedByUserId);
-        var model = await completeUploadCommandHandler.Handle(new CompleteUploadCommand(id), cancellationToken);
         return Ok(model);
     }
 

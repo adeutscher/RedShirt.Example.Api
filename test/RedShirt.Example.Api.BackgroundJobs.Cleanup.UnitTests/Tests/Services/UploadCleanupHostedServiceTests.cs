@@ -86,20 +86,6 @@ public class UploadCleanupHostedServiceTests
     }
 
     [Fact]
-    public async Task CleanUpAsync_UsesConfiguredExpiry()
-    {
-        var queries = new List<SearchUploadRecordsQuery>();
-        _searchHandler.Setup(x => x.Handle(It.IsAny<SearchUploadRecordsQuery>(), It.IsAny<CancellationToken>()))
-            .Callback<SearchUploadRecordsQuery, CancellationToken>((query, _) => queries.Add(query))
-            .ReturnsAsync(Page());
-
-        await CreateService(new UploadCleanupOptions {CleanupEnabled = true, AbandonedUploadExpiryHours = 2})
-            .CleanUpAsync(Token);
-
-        Assert.Equal(Now.UtcDateTime.AddHours(-2), Assert.Single(queries).CreatedBeforeUtc);
-    }
-
-    [Fact]
     public async Task CleanUpAsync_SkipsUploadsThatChanged_AndStopsWhenAPageExpiresNothing()
     {
         var purged = CreateUpload();
@@ -121,6 +107,20 @@ public class UploadCleanupHostedServiceTests
         Assert.Equal(0, expired);
         _searchHandler.Verify(x => x.Handle(It.IsAny<SearchUploadRecordsQuery>(), It.IsAny<CancellationToken>()),
             Times.Once);
+    }
+
+    [Fact]
+    public async Task CleanUpAsync_UsesConfiguredExpiry()
+    {
+        var queries = new List<SearchUploadRecordsQuery>();
+        _searchHandler.Setup(x => x.Handle(It.IsAny<SearchUploadRecordsQuery>(), It.IsAny<CancellationToken>()))
+            .Callback<SearchUploadRecordsQuery, CancellationToken>((query, _) => queries.Add(query))
+            .ReturnsAsync(Page());
+
+        await CreateService(new UploadCleanupOptions {CleanupEnabled = true, AbandonedUploadExpiryHours = 2})
+            .CleanUpAsync(Token);
+
+        Assert.Equal(Now.UtcDateTime.AddHours(-2), Assert.Single(queries).CreatedBeforeUtc);
     }
 
     [Fact]

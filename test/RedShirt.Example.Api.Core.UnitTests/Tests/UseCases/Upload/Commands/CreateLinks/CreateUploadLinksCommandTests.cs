@@ -17,7 +17,7 @@ public class CreateUploadLinksCommandTests
         var uploadId = Guid.NewGuid();
         IReadOnlyList<UploadPartLinkModel> links =
         [
-            new UploadPartLinkModel
+            new()
             {
                 PartNumber = 2,
                 OffsetBytes = 10,

@@ -2,6 +2,7 @@ using Amazon.S3;
 using Amazon.S3.Model;
 using RedShirt.Example.Api.Common.Aws.S3FileStorage.Services;
 using RedShirt.Example.Api.Common.Aws.S3FileStorage.UnitTests.Support;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -89,27 +90,12 @@ public class S3FileStorageServiceTests
     }
 
     [Fact]
-    public async Task CopyAsync_AtOrUnderThreshold_UsesOneCopyRequest()
-    {
-        var s3 = CreateCopyS3Mock(S3FileStorageService.MaxSingleCopySizeBytes);
-        s3.Setup(x => x.CopyObjectAsync("source", "source-key", "destination", "destination-key",
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new CopyObjectResponse());
-
-        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
-        await service.CopyAsync("source", "source-key", "destination", "destination-key",
-            TestContext.Current.CancellationToken);
-
-        s3.VerifyAll();
-    }
-
-    [Fact]
     public async Task CopyAsync_AboveThreshold_CopiesByteRangesInParts_AndCompletesInOrder()
     {
         const long partSize = 5_242_880;
         const long size = partSize * 2 + 10;
         var s3 = CreateCopyS3Mock(size);
-        var copied = new System.Collections.Concurrent.ConcurrentBag<CopyPartRequest>();
+        var copied = new ConcurrentBag<CopyPartRequest>();
         CompleteMultipartUploadRequest? completed = null;
         s3.Setup(x => x.InitiateMultipartUploadAsync(
                 It.Is<InitiateMultipartUploadRequest>(r => r.BucketName == "destination" && r.Key == "destination-key"),
@@ -146,6 +132,21 @@ public class S3FileStorageServiceTests
         Assert.Equal(["etag-1", "etag-2", "etag-3"], completed.PartETags.Select(p => p.ETag));
         s3.Verify(x => x.CopyObjectAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
             It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CopyAsync_AtOrUnderThreshold_UsesOneCopyRequest()
+    {
+        var s3 = CreateCopyS3Mock(S3FileStorageService.MaxSingleCopySizeBytes);
+        s3.Setup(x => x.CopyObjectAsync("source", "source-key", "destination", "destination-key",
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CopyObjectResponse());
+
+        using var service = new S3FileStorageService(s3.Object, new S3PresigningClient(s3.Object));
+        await service.CopyAsync("source", "source-key", "destination", "destination-key",
+            TestContext.Current.CancellationToken);
+
+        s3.VerifyAll();
     }
 
     [Fact]

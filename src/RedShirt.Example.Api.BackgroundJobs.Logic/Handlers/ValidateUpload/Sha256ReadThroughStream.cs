@@ -21,6 +21,31 @@ internal sealed class Sha256ReadThroughStream(Stream inner) : Stream
         set => throw new NotSupportedException();
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _hash.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>Reads the rest of the content, then returns the SHA-256 of everything read, in lowercase hex.</summary>
+    public async Task<string> DrainAndGetSha256HexAsync(CancellationToken cancellationToken = default)
+    {
+        var buffer = new byte[81920];
+        while (await ReadAsync(buffer.AsMemory(), cancellationToken) > 0)
+        {
+        }
+
+        return Convert.ToHexStringLower(_hash.GetHashAndReset());
+    }
+
+    public override void Flush()
+    {
+    }
+
     public override int Read(byte[] buffer, int offset, int count)
     {
         var read = inner.Read(buffer, offset, count);
@@ -40,21 +65,6 @@ internal sealed class Sha256ReadThroughStream(Stream inner) : Stream
         return ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
-    /// <summary>Reads the rest of the content, then returns the SHA-256 of everything read, in lowercase hex.</summary>
-    public async Task<string> DrainAndGetSha256HexAsync(CancellationToken cancellationToken = default)
-    {
-        var buffer = new byte[81920];
-        while (await ReadAsync(buffer.AsMemory(), cancellationToken) > 0)
-        {
-        }
-
-        return Convert.ToHexStringLower(_hash.GetHashAndReset());
-    }
-
-    public override void Flush()
-    {
-    }
-
     public override long Seek(long offset, SeekOrigin origin)
     {
         throw new NotSupportedException();
@@ -68,15 +78,5 @@ internal sealed class Sha256ReadThroughStream(Stream inner) : Stream
     public override void Write(byte[] buffer, int offset, int count)
     {
         throw new NotSupportedException();
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            _hash.Dispose();
-        }
-
-        base.Dispose(disposing);
     }
 }

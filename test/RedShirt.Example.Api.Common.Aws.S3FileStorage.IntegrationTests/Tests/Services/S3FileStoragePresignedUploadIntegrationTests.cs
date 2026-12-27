@@ -32,81 +32,6 @@ public class S3FileStoragePresignedUploadIntegrationTests
     }
 
     [Fact]
-    public async Task PresignedUploadUrl_TakesWholeObject()
-    {
-        var environment = await MinistackTestEnvironment.TryCreateAsync(TestContext.Current.CancellationToken);
-        MinistackTestEnvironment.SkipUnlessAvailable(environment);
-        var (_, service) = environment!.Value;
-        var objectKey = $"integration-tests/{Guid.NewGuid():N}";
-        var payload = "A presigned potato."u8.ToArray();
-
-        try
-        {
-            Assert.Null(await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
-
-            var url = await service.GetPresignedUploadUrlAsync(Bucket, objectKey, TimeSpan.FromMinutes(5),
-                TestContext.Current.CancellationToken);
-            await PutAsync(url, payload, 0, payload.Length);
-
-            Assert.Equal(payload.Length,
-                await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
-            Assert.Equal(payload, await ReadAsync(service, objectKey));
-        }
-        finally
-        {
-            await service.DeleteAsync(Bucket, objectKey, CancellationToken.None);
-        }
-    }
-
-    [Fact]
-    public async Task PresignedPartUrls_TakePartsOutOfOrder_AndCompleteJoinsThem()
-    {
-        var environment = await MinistackTestEnvironment.TryCreateAsync(TestContext.Current.CancellationToken);
-        MinistackTestEnvironment.SkipUnlessAvailable(environment);
-        var (_, service) = environment!.Value;
-        var objectKey = $"integration-tests/{Guid.NewGuid():N}";
-        var payload = new byte[PartSize + 1000];
-        Random.Shared.NextBytes(payload);
-
-        var multipartUploadId = await service.StartMultipartUploadAsync(Bucket, objectKey,
-            TestContext.Current.CancellationToken);
-        try
-        {
-            var validity = TimeSpan.FromMinutes(5);
-            var url2 = await service.GetPresignedPartUploadUrlAsync(Bucket, objectKey, multipartUploadId, 2,
-                validity, TestContext.Current.CancellationToken);
-            await PutAsync(url2, payload, PartSize, 1000);
-
-            var partial = await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
-                TestContext.Current.CancellationToken);
-            Assert.Equal([2], partial!.Select(p => p.PartNumber));
-
-            var url1 = await service.GetPresignedPartUploadUrlAsync(Bucket, objectKey, multipartUploadId, 1,
-                validity, TestContext.Current.CancellationToken);
-            await PutAsync(url1, payload, 0, PartSize);
-
-            var parts = await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
-                TestContext.Current.CancellationToken);
-            Assert.Equal([(1, (long) PartSize), (2, 1000L)],
-                parts!.OrderBy(p => p.PartNumber).Select(p => (p.PartNumber, p.SizeBytes)));
-
-            await service.CompleteMultipartUploadAsync(Bucket, objectKey, multipartUploadId, parts!,
-                TestContext.Current.CancellationToken);
-
-            Assert.Null(await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
-                TestContext.Current.CancellationToken));
-            Assert.Equal(payload.Length,
-                await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
-            Assert.Equal(payload, await ReadAsync(service, objectKey));
-        }
-        finally
-        {
-            await service.AbortMultipartUploadAsync(Bucket, objectKey, multipartUploadId, CancellationToken.None);
-            await service.DeleteAsync(Bucket, objectKey, CancellationToken.None);
-        }
-    }
-
-    [Fact]
     public async Task AbortMultipartUpload_RemovesParts_AndIsSafeToRepeat()
     {
         var environment = await MinistackTestEnvironment.TryCreateAsync(TestContext.Current.CancellationToken);
@@ -162,6 +87,81 @@ public class S3FileStoragePresignedUploadIntegrationTests
         {
             await service.DeleteAsync(Bucket, sourceKey, CancellationToken.None);
             await service.DeleteAsync(Bucket, destinationKey, CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task PresignedPartUrls_TakePartsOutOfOrder_AndCompleteJoinsThem()
+    {
+        var environment = await MinistackTestEnvironment.TryCreateAsync(TestContext.Current.CancellationToken);
+        MinistackTestEnvironment.SkipUnlessAvailable(environment);
+        var (_, service) = environment!.Value;
+        var objectKey = $"integration-tests/{Guid.NewGuid():N}";
+        var payload = new byte[PartSize + 1000];
+        Random.Shared.NextBytes(payload);
+
+        var multipartUploadId = await service.StartMultipartUploadAsync(Bucket, objectKey,
+            TestContext.Current.CancellationToken);
+        try
+        {
+            var validity = TimeSpan.FromMinutes(5);
+            var url2 = await service.GetPresignedPartUploadUrlAsync(Bucket, objectKey, multipartUploadId, 2,
+                validity, TestContext.Current.CancellationToken);
+            await PutAsync(url2, payload, PartSize, 1000);
+
+            var partial = await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
+                TestContext.Current.CancellationToken);
+            Assert.Equal([2], partial!.Select(p => p.PartNumber));
+
+            var url1 = await service.GetPresignedPartUploadUrlAsync(Bucket, objectKey, multipartUploadId, 1,
+                validity, TestContext.Current.CancellationToken);
+            await PutAsync(url1, payload, 0, PartSize);
+
+            var parts = await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
+                TestContext.Current.CancellationToken);
+            Assert.Equal([(1, PartSize), (2, 1000L)],
+                parts!.OrderBy(p => p.PartNumber).Select(p => (p.PartNumber, p.SizeBytes)));
+
+            await service.CompleteMultipartUploadAsync(Bucket, objectKey, multipartUploadId, parts!,
+                TestContext.Current.CancellationToken);
+
+            Assert.Null(await service.ListPartsAsync(Bucket, objectKey, multipartUploadId,
+                TestContext.Current.CancellationToken));
+            Assert.Equal(payload.Length,
+                await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
+            Assert.Equal(payload, await ReadAsync(service, objectKey));
+        }
+        finally
+        {
+            await service.AbortMultipartUploadAsync(Bucket, objectKey, multipartUploadId, CancellationToken.None);
+            await service.DeleteAsync(Bucket, objectKey, CancellationToken.None);
+        }
+    }
+
+    [Fact]
+    public async Task PresignedUploadUrl_TakesWholeObject()
+    {
+        var environment = await MinistackTestEnvironment.TryCreateAsync(TestContext.Current.CancellationToken);
+        MinistackTestEnvironment.SkipUnlessAvailable(environment);
+        var (_, service) = environment!.Value;
+        var objectKey = $"integration-tests/{Guid.NewGuid():N}";
+        var payload = "A presigned potato."u8.ToArray();
+
+        try
+        {
+            Assert.Null(await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
+
+            var url = await service.GetPresignedUploadUrlAsync(Bucket, objectKey, TimeSpan.FromMinutes(5),
+                TestContext.Current.CancellationToken);
+            await PutAsync(url, payload, 0, payload.Length);
+
+            Assert.Equal(payload.Length,
+                await service.GetObjectSizeAsync(Bucket, objectKey, TestContext.Current.CancellationToken));
+            Assert.Equal(payload, await ReadAsync(service, objectKey));
+        }
+        finally
+        {
+            await service.DeleteAsync(Bucket, objectKey, CancellationToken.None);
         }
     }
 }

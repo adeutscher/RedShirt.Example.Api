@@ -4,6 +4,23 @@ public sealed class UploadOptions
 {
     public const string ConfigurationSectionName = "Uploads";
 
+    /*
+     * The limits below are S3's. Azure Blob Storage block blobs and Google Cloud Storage XML multipart uploads have
+     * their own, mostly looser, limits. A project on another store can adjust these to match.
+     */
+
+    /// <summary>The smallest part, except the last.</summary>
+    public const long MinPartSizeBytes = 5_242_880;
+
+    /// <summary>The largest part.</summary>
+    public const long MaxPartSizeBytes = 5_368_709_120;
+
+    /// <summary>The largest file sent by one presigned <c>PUT</c>. A larger file always goes in parts.</summary>
+    public const long MaxSingleUploadSizeBytes = 5_368_709_120;
+
+    /// <summary>The most parts in one upload.</summary>
+    public const int MaxParts = 10_000;
+
     /// <summary>
     ///     When set, the largest file size, in bytes, that an upload may declare when it starts. Environment variable:
     ///     <c>UPLOADS__MAX_UPLOAD_SIZE_BYTES</c>.
@@ -45,21 +62,4 @@ public sealed class UploadOptions
     ///     Environment variable: <c>UPLOADS__MULTIPART_PART_SIZE_BYTES</c>.
     /// </summary>
     public long MultipartPartSizeBytes { get; init; } = 50_000_000;
-
-    /*
-     * The limits below are S3's. Azure Blob Storage block blobs and Google Cloud Storage XML multipart uploads have
-     * their own, mostly looser, limits. A project on another store can adjust these to match.
-     */
-
-    /// <summary>The smallest part, except the last.</summary>
-    public const long MinPartSizeBytes = 5_242_880;
-
-    /// <summary>The largest part.</summary>
-    public const long MaxPartSizeBytes = 5_368_709_120;
-
-    /// <summary>The largest file sent by one presigned <c>PUT</c>. A larger file always goes in parts.</summary>
-    public const long MaxSingleUploadSizeBytes = 5_368_709_120;
-
-    /// <summary>The most parts in one upload.</summary>
-    public const int MaxParts = 10_000;
 }

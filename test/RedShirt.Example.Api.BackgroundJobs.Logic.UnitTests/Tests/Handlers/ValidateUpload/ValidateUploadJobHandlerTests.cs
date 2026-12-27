@@ -37,20 +37,6 @@ public class ValidateUploadJobHandlerTests
     }
 
     [Theory]
-    [InlineData("A potato document.", true)]
-    [InlineData("Not that kind of document.", false)]
-    public async Task HandleAsync_SubmitsVerdictFromContent(string content, bool expectedApproval)
-    {
-        var service = CreateService(true, content);
-
-        var response = await CreateHandler(service).HandleAsync(CreateJob(), TestContext.Current.CancellationToken);
-
-        Assert.Equal(JobResult.Success, response.Result);
-        service.Verify(x => x.SubmitVerdictAsync(UploadId, expectedApproval, It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Theory]
     [InlineData(true, true)]
     [InlineData(false, false)]
     public async Task HandleAsync_ChecksContentAgainstDeclaredChecksum(bool declareMatchingChecksum,
@@ -72,6 +58,20 @@ public class ValidateUploadJobHandlerTests
         {
             Assert.Contains(actualChecksum, Assert.IsType<JobLogicRunnerResponse>(response).Detail);
         }
+    }
+
+    [Theory]
+    [InlineData("A potato document.", true)]
+    [InlineData("Not that kind of document.", false)]
+    public async Task HandleAsync_SubmitsVerdictFromContent(string content, bool expectedApproval)
+    {
+        var service = CreateService(true, content);
+
+        var response = await CreateHandler(service).HandleAsync(CreateJob(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(JobResult.Success, response.Result);
+        service.Verify(x => x.SubmitVerdictAsync(UploadId, expectedApproval, It.IsAny<CancellationToken>()),
+            Times.Once);
     }
 
     [Fact]

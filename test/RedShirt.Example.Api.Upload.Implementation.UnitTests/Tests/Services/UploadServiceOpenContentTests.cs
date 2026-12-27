@@ -1,5 +1,5 @@
-using RedShirt.Example.Api.Common.Distributed.Services.Abstractions;
 using Microsoft.Extensions.Options;
+using RedShirt.Example.Api.Common.Distributed.Services.Abstractions;
 using RedShirt.Example.Api.Common.Exceptions.Responses;
 using RedShirt.Example.Api.Common.FileStorage.Services;
 using RedShirt.Example.Api.Upload.Core.Configuration;

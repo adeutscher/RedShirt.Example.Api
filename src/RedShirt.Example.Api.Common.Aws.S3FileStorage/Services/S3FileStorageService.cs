@@ -1,16 +1,31 @@
-using System.Net;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
 using RedShirt.Example.Api.Common.Aws.S3FileStorage.Helpers;
 using RedShirt.Example.Api.Common.FileStorage.Services;
+using System.Net;
 
 namespace RedShirt.Example.Api.Common.Aws.S3FileStorage.Services;
 
 /// <param name="s3">The client the service talks to.</param>
 /// <param name="presigner">The client that signs URLs for API clients. See <see cref="S3PresigningClient" />.</param>
-internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient presigner) : IFileStorageService, IDisposable
+internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient presigner)
+    : IFileStorageService, IDisposable
 {
+    /// <summary>
+    ///     The largest object one <c>CopyObject</c> request copies. S3 refuses a larger source outright.
+    /// </summary>
+    internal const long MaxSingleCopySizeBytes = 5_368_709_120;
+
+    /// <summary>The most parts in one multipart upload.</summary>
+    private const int MaxParts = 10_000;
+
+    /// <summary>The smallest part, except the last.</summary>
+    private const long MinPartSizeBytes = 5_242_880;
+
+    /// <summary>Parts copied at once. Each is a request that S3 serves on its side, so a few at once is enough.</summary>
+    private const int ConcurrentPartCopies = 4;
+
     private readonly TransferUtility _transferUtility = new(s3);
 
     private static long ResolveContentLength(Stream content, long? contentLength)
@@ -28,101 +43,6 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
         throw new ArgumentException(
             "Content length must be provided when the stream is not seekable.",
             nameof(contentLength));
-    }
-
-    public void Dispose()
-    {
-        _transferUtility.Dispose();
-    }
-
-    public async Task<FileStorageUploadResult> UploadAsync(string bucketName, string objectKey, Stream content,
-        long? contentLength = null, CancellationToken cancellationToken = default)
-    {
-        /*
-         * Upload flow:
-         *   Content --ReadAsync--> HashingStream --ReadAsync--> TransferUtility.UploadAsync
-         *
-         * Kestrel's Request.Body forbids synchronous reads by default (AllowSynchronousIO = false).
-         * PutObjectAsync sync-reads InputStream when marshalling the body; see
-         * https://github.com/aws/aws-sdk-net/issues/1452 and https://github.com/aws/aws-sdk-net/issues/1534.
-         *
-         * TransferUtility.UploadAsync reads non-seekable streams via ReadAsync and buffers at most one
-         * multipart part (default 5 MB) at a time instead of loading the entire object into memory.
-         * HashingStream forwards any synchronous SDK reads to ReadAsync on the upstream stream.
-         */
-        await using var hashingStream = new HashingStream(content);
-        var resolvedContentLength = ResolveContentLength(hashingStream, contentLength);
-
-        var request = new TransferUtilityUploadRequest
-        {
-            BucketName = bucketName,
-            Key = objectKey,
-            InputStream = hashingStream,
-            AutoCloseStream = false,
-            AutoResetStreamPosition = false,
-            Headers =
-            {
-                ContentLength = resolvedContentLength
-            }
-        };
-
-        await _transferUtility.UploadAsync(request, cancellationToken).ConfigureAwait(false);
-
-        if (hashingStream.BytesRead != resolvedContentLength)
-        {
-            throw new InvalidOperationException(
-                $"Upload stream ended after {hashingStream.BytesRead} bytes; Content-Length declared {resolvedContentLength}.");
-        }
-
-        return new FileStorageUploadResult
-        {
-            Sha256Checksum = hashingStream.GetSha256Hex()
-        };
-    }
-
-    /// <summary>
-    ///     The largest object one <c>CopyObject</c> request copies. S3 refuses a larger source outright.
-    /// </summary>
-    internal const long MaxSingleCopySizeBytes = 5_368_709_120;
-
-    /// <summary>The most parts in one multipart upload.</summary>
-    private const int MaxParts = 10_000;
-
-    /// <summary>The smallest part, except the last.</summary>
-    private const long MinPartSizeBytes = 5_242_880;
-
-    /// <summary>Parts copied at once. Each is a request that S3 serves on its side, so a few at once is enough.</summary>
-    private const int ConcurrentPartCopies = 4;
-
-    /// <summary>Objects above this are copied in parts. Lowered by tests to try multipart copies with small objects.</summary>
-    internal long MultipartCopyThresholdBytes { get; init; } = MaxSingleCopySizeBytes;
-
-    /// <summary>The preferred size of each copied part. Raised as needed to stay within <see cref="MaxParts" />.</summary>
-    internal long MultipartCopyPartSizeBytes { get; init; } = 536_870_912;
-
-    public async Task CopyAsync(string sourceBucketName, string sourceObjectKey, string destinationBucketName,
-        string destinationObjectKey, CancellationToken cancellationToken = default)
-    {
-        var metadata = await s3.GetObjectMetadataAsync(sourceBucketName, sourceObjectKey, cancellationToken)
-            .ConfigureAwait(false);
-        var sizeBytes = metadata.ContentLength;
-        if (sizeBytes <= MultipartCopyThresholdBytes)
-        {
-            await s3.CopyObjectAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
-                cancellationToken).ConfigureAwait(false);
-            return;
-        }
-
-        await MultipartCopyAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
-            sizeBytes, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>The size of each copied part for an object of <paramref name="sizeBytes" />.</summary>
-    internal long CopyPartSizeFor(long sizeBytes)
-    {
-        var partSize = Math.Max(MultipartCopyPartSizeBytes, MinPartSizeBytes);
-        // Grow the parts when the preferred size would need more than the allowed number of them.
-        return Math.Max(partSize, (sizeBytes + MaxParts - 1) / MaxParts);
     }
 
     /// <summary>
@@ -187,6 +107,87 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
         }
     }
 
+    private Protocol SignedProtocol()
+    {
+        // The SDK signs https by default. A local store such as MiniStack answers plain http.
+        return presigner.Client.Config.ServiceURL?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true
+            ? Protocol.HTTP
+            : Protocol.HTTPS;
+    }
+
+    /// <summary>The preferred size of each copied part. Raised as needed to stay within <see cref="MaxParts" />.</summary>
+    internal long MultipartCopyPartSizeBytes { get; init; } = 536_870_912;
+
+    /// <summary>Objects above this are copied in parts. Lowered by tests to try multipart copies with small objects.</summary>
+    internal long MultipartCopyThresholdBytes { get; init; } = MaxSingleCopySizeBytes;
+
+    public void Dispose()
+    {
+        _transferUtility.Dispose();
+    }
+
+    public async Task<FileStorageUploadResult> UploadAsync(string bucketName, string objectKey, Stream content,
+        long? contentLength = null, CancellationToken cancellationToken = default)
+    {
+        /*
+         * Upload flow:
+         *   Content --ReadAsync--> HashingStream --ReadAsync--> TransferUtility.UploadAsync
+         *
+         * Kestrel's Request.Body forbids synchronous reads by default (AllowSynchronousIO = false).
+         * PutObjectAsync sync-reads InputStream when marshalling the body; see
+         * https://github.com/aws/aws-sdk-net/issues/1452 and https://github.com/aws/aws-sdk-net/issues/1534.
+         *
+         * TransferUtility.UploadAsync reads non-seekable streams via ReadAsync and buffers at most one
+         * multipart part (default 5 MB) at a time instead of loading the entire object into memory.
+         * HashingStream forwards any synchronous SDK reads to ReadAsync on the upstream stream.
+         */
+        await using var hashingStream = new HashingStream(content);
+        var resolvedContentLength = ResolveContentLength(hashingStream, contentLength);
+
+        var request = new TransferUtilityUploadRequest
+        {
+            BucketName = bucketName,
+            Key = objectKey,
+            InputStream = hashingStream,
+            AutoCloseStream = false,
+            AutoResetStreamPosition = false,
+            Headers =
+            {
+                ContentLength = resolvedContentLength
+            }
+        };
+
+        await _transferUtility.UploadAsync(request, cancellationToken).ConfigureAwait(false);
+
+        if (hashingStream.BytesRead != resolvedContentLength)
+        {
+            throw new InvalidOperationException(
+                $"Upload stream ended after {hashingStream.BytesRead} bytes; Content-Length declared {resolvedContentLength}.");
+        }
+
+        return new FileStorageUploadResult
+        {
+            Sha256Checksum = hashingStream.GetSha256Hex()
+        };
+    }
+
+    public async Task CopyAsync(string sourceBucketName, string sourceObjectKey, string destinationBucketName,
+        string destinationObjectKey, CancellationToken cancellationToken = default)
+    {
+        var metadata = await s3.GetObjectMetadataAsync(sourceBucketName, sourceObjectKey, cancellationToken)
+            .ConfigureAwait(false);
+        var sizeBytes = metadata.ContentLength;
+        if (sizeBytes <= MultipartCopyThresholdBytes)
+        {
+            await s3.CopyObjectAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
+                cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await MultipartCopyAsync(sourceBucketName, sourceObjectKey, destinationBucketName, destinationObjectKey,
+            sizeBytes, cancellationToken).ConfigureAwait(false);
+    }
+
     public Task DeleteAsync(string bucketName, string objectKey, CancellationToken cancellationToken = default)
     {
         return s3.DeleteObjectAsync(bucketName, objectKey, cancellationToken);
@@ -223,14 +224,6 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
 
         cancellationToken.ThrowIfCancellationRequested();
         return await presigner.Client.GetPreSignedURLAsync(request);
-    }
-
-    private Protocol SignedProtocol()
-    {
-        // The SDK signs https by default. A local store such as MiniStack answers plain http.
-        return presigner.Client.Config.ServiceURL?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true
-            ? Protocol.HTTP
-            : Protocol.HTTPS;
     }
 
     public async Task<string> GetPresignedUploadUrlAsync(string bucketName, string objectKey, TimeSpan validity,
@@ -348,5 +341,13 @@ internal sealed class S3FileStorageService(IAmazonS3 s3, S3PresigningClient pres
         {
             // Already completed or aborted.
         }
+    }
+
+    /// <summary>The size of each copied part for an object of <paramref name="sizeBytes" />.</summary>
+    internal long CopyPartSizeFor(long sizeBytes)
+    {
+        var partSize = Math.Max(MultipartCopyPartSizeBytes, MinPartSizeBytes);
+        // Grow the parts when the preferred size would need more than the allowed number of them.
+        return Math.Max(partSize, (sizeBytes + MaxParts - 1) / MaxParts);
     }
 }
