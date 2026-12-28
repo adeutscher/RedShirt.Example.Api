@@ -44,9 +44,20 @@ public static class EntityDefinitionGenerator
             .AppendLine($"internal sealed class {classSummaryModel.EntityName}")
             .OpenBracket(0);
 
-        WriteEntityProperty(sb, classSummaryModel.Key, true);
-        WriteEntityProperty(sb, classSummaryModel.CreatedAt, isCreatedAt: true);
-        WriteEntityProperty(sb, classSummaryModel.UpdatedAt, isUpdatedAt: true);
+        foreach (var key in classSummaryModel.Keys)
+        {
+            WriteEntityProperty(sb, key, true);
+        }
+
+        if (classSummaryModel.CreatedAt is { } createdAt)
+        {
+            WriteEntityProperty(sb, createdAt, isCreatedAt: true);
+        }
+
+        if (classSummaryModel.UpdatedAt is { } updatedAt)
+        {
+            WriteEntityProperty(sb, updatedAt, isUpdatedAt: true);
+        }
 
         foreach (var property in classSummaryModel.Properties.Where(p => !p.IsInternallyManaged))
         {

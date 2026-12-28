@@ -27,6 +27,8 @@ Repo features in more detail:
 * [Roslyn](https://github.com/dotnet/roslyn) source generation for MariaDB/Dapper data-access scaffolding (services,
   repositories, search requests, and related DI) from annotated DTO models.
     * This is demonstrated in the implementation for accessing the `Order` data store.
+    * Class attributes cover soft deleted tables (`[SoftDelete]`) and read-only tables (`[ReadOnlyTable]`), including
+      composite and non-Guid keys.
     * For more information on source generation,
       see [docs/patterns/rosalyn-source-generation.md](docs/patterns/rosalyn-source-generation.md).
 * A scaffolding tool (`scripts/scaffold.sh`) that writes the controller, CQRS use cases, request models, authorization

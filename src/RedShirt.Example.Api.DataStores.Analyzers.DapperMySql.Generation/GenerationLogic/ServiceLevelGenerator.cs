@@ -109,9 +109,12 @@ public static class ServiceLevelGenerator
         /* Delete */
         sb
             .AppendLineWithIndent(
-                $"public async {typeof(Task).FullName} DeleteAsync({typeof(Guid).FullName} id, {typeof(CancellationToken).FullName} cancellationToken = default)" +
+                $"public async {typeof(Task).FullName} DeleteAsync({DeleteParameters(classSummaryModel)})" +
                 "{")
-            .AppendLineWithIndent("if (!await repository.DeleteAsync(id, cancellationToken))", 2)
+            .AppendLineWithIndent(
+                classSummaryModel.SoftDelete
+                    ? "if (!await repository.DeleteAsync(id, deletedBy, cancellationToken))"
+                    : "if (!await repository.DeleteAsync(id, cancellationToken))", 2)
             .OpenBracket(2)
             .AppendLineWithIndent(
                 $"throw new {classSummaryModel.BaseNamespace}.Common.Exceptions.Responses.ResourceNotFoundException();",
@@ -153,9 +156,10 @@ public static class ServiceLevelGenerator
             .AppendLineWithIndent(2, $"var candidate = new {serviceDto}")
             .OpenBracket(2)
             .AppendLineWithIndent(3, $"{classSummaryModel.Key.Name} = request.{classSummaryModel.Key.Name},")
+            // Write mode is only allowed with both timestamps (CentralContentGenerator), so they are set here.
             .AppendLineWithIndent(3,
-                $"{classSummaryModel.CreatedAt.Name} = existing.{classSummaryModel.CreatedAt.Name},")
-            .AppendLineWithIndent(3, $"{classSummaryModel.UpdatedAt.Name} = {typeof(DateTime).FullName}.UtcNow,");
+                $"{classSummaryModel.CreatedAt!.Name} = existing.{classSummaryModel.CreatedAt.Name},")
+            .AppendLineWithIndent(3, $"{classSummaryModel.UpdatedAt!.Name} = {typeof(DateTime).FullName}.UtcNow,");
 
         foreach (var property in classSummaryModel.Properties)
         {
@@ -199,8 +203,8 @@ public static class ServiceLevelGenerator
                 .AppendLineWithIndent(2, $"var dto = new {serviceDto}")
                 .OpenBracket(2)
                 .AppendLineWithIndent(3, $"{classSummaryModel.Key.Name} = {typeof(Guid).FullName}.NewGuid(),")
-                .AppendLineWithIndent(3, $"{classSummaryModel.CreatedAt.Name} = createdAt,")
-                .AppendLineWithIndent(3, $"{classSummaryModel.UpdatedAt.Name} = createdAt,");
+                .AppendLineWithIndent(3, $"{classSummaryModel.CreatedAt!.Name} = createdAt,")
+                .AppendLineWithIndent(3, $"{classSummaryModel.UpdatedAt!.Name} = createdAt,");
 
             foreach (var property in classSummaryModel.Properties)
             {
@@ -231,8 +235,8 @@ public static class ServiceLevelGenerator
             .OpenBracket(2)
             .AppendLineWithIndent(3, $"{classSummaryModel.Key.Name} = request.{classSummaryModel.Key.Name},")
             .AppendLineWithIndent(3,
-                $"{classSummaryModel.CreatedAt.Name} = existing?.{classSummaryModel.CreatedAt.Name} ?? createdAt,")
-            .AppendLineWithIndent(3, $"{classSummaryModel.UpdatedAt.Name} = createdAt,");
+                $"{classSummaryModel.CreatedAt!.Name} = existing?.{classSummaryModel.CreatedAt.Name} ?? createdAt,")
+            .AppendLineWithIndent(3, $"{classSummaryModel.UpdatedAt!.Name} = createdAt,");
 
         foreach (var property in classSummaryModel.Properties)
         {
@@ -266,13 +270,23 @@ public static class ServiceLevelGenerator
         return sb;
     }
 
+    /// <summary>
+    ///     The parameters of the service's and the repository's delete. A soft delete also takes who deleted the row.
+    /// </summary>
+    internal static string DeleteParameters(ClassSummaryModel classSummaryModel)
+    {
+        var deletedBy = classSummaryModel.SoftDelete ? "string deletedBy, " : string.Empty;
+        return
+            $"{typeof(Guid).FullName} id, {deletedBy}{typeof(CancellationToken).FullName} cancellationToken = default";
+    }
+
     private static StringBuilder WriteServiceInterface(this StringBuilder sb, ClassSummaryModel classSummaryModel)
     {
         var serviceDto = classSummaryModel.FullServiceDtoName;
 
         sb.AppendLine($"public partial interface {classSummaryModel.ServiceInterfaceName} " + "{");
         sb.AppendLineWithIndent(
-            $"{typeof(Task).FullName} DeleteAsync({typeof(Guid).FullName} id, {typeof(CancellationToken).FullName} cancellationToken = default);");
+            $"{typeof(Task).FullName} DeleteAsync({DeleteParameters(classSummaryModel)});");
         sb.AppendLineWithIndent(
             $"{Helper.Taskify(serviceDto)} GetByIdAsync(Guid id, {typeof(CancellationToken).FullName} cancellationToken = default);");
         sb.AppendLineWithIndent(
@@ -299,7 +313,7 @@ public static class ServiceLevelGenerator
         sb.AppendLine($"internal interface {classSummaryModel.RepositoryInterfaceName} " + "{");
 
         sb.AppendLineWithIndent(
-            $"{Helper.Taskify("bool")} DeleteAsync({typeof(Guid).FullName} id, {typeof(CancellationToken).FullName} cancellationToken = default);");
+            $"{Helper.Taskify("bool")} DeleteAsync({DeleteParameters(classSummaryModel)});");
         sb.AppendLineWithIndent(
             $"{Helper.Taskify($"{serviceDto}?")} GetByIdAsync(Guid id, {typeof(CancellationToken).FullName} cancellationToken = default);");
         sb.AppendLineWithIndent(
@@ -404,7 +418,7 @@ public static class ServiceLevelGenerator
         var propertiesToConsider = classSummaryModel.Properties.ToList();
         if (classSummaryModel.SearchableByKey)
         {
-            propertiesToConsider.Insert(0, classSummaryModel.Key);
+            propertiesToConsider.InsertRange(0, classSummaryModel.Keys);
         }
 
         foreach (var property in propertiesToConsider)
@@ -545,8 +559,84 @@ public static class ServiceLevelGenerator
         return sb;
     }
 
+    private static string SearchSignature(ClassSummaryModel classSummaryModel)
+    {
+        return
+            $"{Helper.Taskify(classSummaryModel.ServiceResponseClassSearch)} SearchAsync({classSummaryModel.RequestClassSearch} parameters, {typeof(Guid).FullName}? continuationToken, {typeof(CancellationToken).FullName} cancellationToken = default)";
+    }
+
+    /// <summary>
+    ///     Read-only tables: GetByIdAsync (single key only, by the key's own type) and SearchAsync.
+    /// </summary>
+    private static StringBuilder WriteReadOnlyServiceInfo(this StringBuilder sb, ClassSummaryModel classSummaryModel)
+    {
+        var serviceDto = classSummaryModel.FullServiceDtoName;
+        var cancellation = typeof(CancellationToken).FullName;
+        var getById =
+            $"GetByIdAsync({classSummaryModel.Key.Type} id, {cancellation} cancellationToken = default)";
+
+        sb.WriteSearchRequest(classSummaryModel)
+            .WriteSearchResponse(classSummaryModel);
+
+        // Repository interface
+        sb.AppendLine($"internal interface {classSummaryModel.RepositoryInterfaceName} " + "{");
+        if (classSummaryModel.HasSingleKey)
+        {
+            sb.AppendLineWithIndent($"{Helper.Taskify($"{serviceDto}?")} {getById};");
+        }
+
+        sb.AppendLineWithIndent(SearchSignature(classSummaryModel) + ";")
+            .AppendLine("}");
+
+        // Service interface
+        sb.AppendLine($"public partial interface {classSummaryModel.ServiceInterfaceName} " + "{");
+        if (classSummaryModel.HasSingleKey)
+        {
+            sb.AppendLineWithIndent($"{Helper.Taskify(serviceDto)} {getById};");
+        }
+
+        sb.AppendLineWithIndent(SearchSignature(classSummaryModel) + ";")
+            .AppendLine("}");
+
+        if (classSummaryModel.DoNotGenerateService)
+        {
+            return sb;
+        }
+
+        // Service
+        sb.AppendLine(
+            $"internal partial class {classSummaryModel.ServiceClassName}({classSummaryModel.RepositoryInterfaceName} repository) : {classSummaryModel.ServiceInterfaceName}" +
+            " {");
+        if (classSummaryModel.HasSingleKey)
+        {
+            sb.AppendLineWithIndent($"public async {Helper.Taskify(serviceDto)} {getById}")
+                .OpenBracket()
+                .AppendLineWithIndent("if (await repository.GetByIdAsync(id, cancellationToken) is not { } entry)", 2)
+                .OpenBracket(2)
+                .AppendLineWithIndent(
+                    $"throw new {classSummaryModel.BaseNamespace}.Common.Exceptions.Responses.ResourceNotFoundException();",
+                    3)
+                .CloseBracket(2)
+                .AppendLineWithIndent(2, "return entry;")
+                .CloseBracket();
+        }
+
+        sb.AppendLineWithIndent("public " + SearchSignature(classSummaryModel))
+            .OpenBracket()
+            .AppendLineWithIndent(2, "return repository.SearchAsync(parameters, continuationToken, cancellationToken);")
+            .CloseBracket()
+            .AppendLine("}");
+
+        return sb;
+    }
+
     public static StringBuilder WriteServiceInfo(this StringBuilder sb, ClassSummaryModel classSummaryModel)
     {
+        if (classSummaryModel.ReadOnly)
+        {
+            return sb.WriteReadOnlyServiceInfo(classSummaryModel);
+        }
+
         return sb
             // Requests/Responses
             .WritePatchRequest(classSummaryModel)

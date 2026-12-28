@@ -244,6 +244,8 @@ collection expressions allow this.
 * Project references are only recognised when the `<ProjectReference .../>` element is on a single line.
 * Data store limits show up as build errors in the data store, not in the scaffolder. At the time of writing, the source
   generator rejects enum properties, and `[RangeSearchable]` produces a search request that does not compile.
+* A `[SoftDelete]` data store's delete also takes who deleted the row, so the delete handler and its test that the tool
+  writes do not compile for it. Add the caller to the delete command and pass it to `DeleteAsync`.
 
 ## Tests for the tool
 

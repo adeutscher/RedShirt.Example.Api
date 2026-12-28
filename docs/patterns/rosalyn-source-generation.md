@@ -28,6 +28,73 @@ according to a consistent standard without having to invest much time or any res
 Endpoint/CQRS-level implementation of endpoints remained a separate task because of their greater chance of having
 bespoke requirements per table such as authorization or validation.
 
+## Table Shapes
+
+A DTO marked `[DbTable]` gets a repository, a service, and their request and response classes. By default the table
+has one Guid `[DbKey]`, a `[CreatedAtProperty]` and an `[UpdatedAtProperty]`, and the generator writes GET, search,
+POST, PUT, PATCH and DELETE. Search orders newest first, by `UpdatedAt` and then the key, both descending.
+
+Two class attributes change that shape.
+
+### Soft Delete
+
+`[SoftDelete]` marks a table whose rows are kept when they are deleted. The table has two columns that are not
+properties of the DTO:
+
+| Column         | Type              | Holds                                    |
+| -------------- | ----------------- | ---------------------------------------- |
+| `DeletedAtUtc` | nullable datetime | When the row was deleted, or null if not |
+| `DeletedBy`    | nullable string   | Who deleted it                           |
+
+The column names are the `SoftDeleteAttribute.DeletedAtColumn` and `SoftDeleteAttribute.DeletedByColumn` constants.
+
+* Search and the lookup by key leave out rows with `DeletedAtUtc` set.
+* Delete takes who deleted the row (`DeleteAsync(id, deletedBy, cancellationToken)`) and sets both columns and
+  `UpdatedAt` on a live row. Deleting a row that is already deleted, or missing, is a not found.
+* Upsert is the generic one and does not look at `DeletedAtUtc`. The generated PUT and PATCH look the row up first, so
+  they treat a deleted row as missing. A PUT then writes over the deleted row's other columns but leaves it deleted.
+* The key must be a Guid.
+
+### Read-Only Tables
+
+`[ReadOnlyTable]` generates only `GetByIdAsync` and `SearchAsync`, with no POST, PUT, PATCH or DELETE, for tables the
+API reads but does not own, such as reference data that another process loads. A read-only table may:
+
+* Leave out `[CreatedAtProperty]` and `[UpdatedAtProperty]`. Search then orders by the key, ascending, and a
+  continuation token carries on after the last key.
+* Mark more than one property `[DbKey]`, for a composite primary key. There is then no `GetByIdAsync`. Search orders by
+  the keys in declaration order, ascending, every key can be filtered, and the repository does not use
+  `GenericMySqlDtoStorage` (its lookups take a single key). A composite key cannot have `[UpdatedAtProperty]`.
+* Use any key type the generator filters on: a Guid, an integer, a string or an enum. `GetByIdAsync` takes the key's own
+  type.
+
+`[ReadOnlyTable]` can be combined with `[SoftDelete]` on a table with a single key. Reads then leave deleted rows out.
+
+### Unsupported Shapes
+
+A DTO the generator cannot handle is reported as compile error `DSG001` on the DTO, with the reason, instead of failing
+the generator. For example:
+
+* No `[DbKey]` property.
+* More than one `[DbKey]` without `[ReadOnlyTable]`.
+* A missing `[CreatedAtProperty]` or `[UpdatedAtProperty]` without `[ReadOnlyTable]`.
+* A composite key with `[UpdatedAtProperty]`.
+* `[SoftDelete]` with a key that is not a Guid (outside a read-only table), or with a composite key.
+
+The generator's tests (`RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.UnitTests`) compile each of these
+shapes. Add a case there when adding an option.
+
+### LIKE Patterns
+
+The generated `Contains` filters use `SqlQueryHelper.EncodeTermForLike`, which escapes the caller's `%` and `_` and wraps
+the term in `%`. Hand-written queries that need a prefix or suffix match use `SqlQueryHelper.EscapeForLike`, which
+escapes without adding wildcards, and append `SqlQueryHelper.LikeEscapeClause`:
+
+```csharp
+// `Name` LIKE @prefix ESCAPE '!'
+var prefix = SqlQueryHelper.EscapeForLike(term) + "%";
+```
+
 ## Debugging
 
 If you are developing new features for source generation, you may find that the standard build for solution or the

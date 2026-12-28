@@ -76,9 +76,44 @@ public class ClassSummaryModel
     /// </summary>
     public bool DoNotGenerateService { get; set; }
 
-    public PropertyModel Key { get; set; }
-    public PropertyModel CreatedAt { get; set; }
-    public PropertyModel UpdatedAt { get; set; }
+    /// <summary>
+    ///     Generate only reads (<c>GetByIdAsync</c> and <c>SearchAsync</c>). See <c>ReadOnlyTableAttribute</c>.
+    /// </summary>
+    public bool ReadOnly { get; set; }
+
+    /// <summary>
+    ///     Rows are soft deleted. Reads leave deleted rows out, and a delete marks the row. See
+    ///     <c>SoftDeleteAttribute</c>.
+    /// </summary>
+    public bool SoftDelete { get; set; }
+
+    /// <summary>
+    ///     The primary key properties, in declaration order. One, except for a read-only table with a composite key.
+    /// </summary>
+    public List<PropertyModel> Keys { get; set; }
+
+    /// <summary>
+    ///     The single key. Only valid when <see cref="HasSingleKey" />.
+    /// </summary>
+    public PropertyModel Key => Keys[0];
+
+    public bool HasSingleKey => Keys.Count == 1;
+
+    /// <summary>
+    ///     Whether GenericMySqlDtoStorage serves this table. Its lookups take a single key.
+    /// </summary>
+    public bool UsesGenericStorage => HasSingleKey;
+
+    /// <summary>
+    ///     Null only for a read-only table without timestamps.
+    /// </summary>
+    public PropertyModel? CreatedAt { get; set; }
+
+    /// <summary>
+    ///     Null only for a read-only table without timestamps. Search then orders by the keys alone.
+    /// </summary>
+    public PropertyModel? UpdatedAt { get; set; }
+
     public List<PropertyModel> Properties { get; set; }
     public uint MaxSearchPageSize { get; set; }
 

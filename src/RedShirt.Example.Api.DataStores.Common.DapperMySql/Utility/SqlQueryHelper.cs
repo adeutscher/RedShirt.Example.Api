@@ -23,12 +23,21 @@ public static class SqlQueryHelper
     /// </summary>
     public static string EncodeTermForLike(string term)
     {
+        return $"%{EscapeForLike(term)}%";
+    }
+
+    /// <summary>
+    ///     Escapes the <c>%</c> and <c>_</c> wildcards (and the escape character itself) in <paramref name="term" />
+    ///     without adding any, for patterns that place their own wildcards. A prefix match appends <c>%</c>, a suffix
+    ///     match prepends it. Use it with <see cref="LikeEscapeClause" />.
+    /// </summary>
+    public static string EscapeForLike(string term)
+    {
         ArgumentNullException.ThrowIfNull(term);
 
-        var escaped = term
+        return term
             .Replace(LikeEscapeCharacter.ToString(), $"{LikeEscapeCharacter}{LikeEscapeCharacter}")
             .Replace("%", $"{LikeEscapeCharacter}%")
             .Replace("_", $"{LikeEscapeCharacter}_");
-        return $"%{escaped}%";
     }
 }

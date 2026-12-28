@@ -28,10 +28,16 @@ public static class DependencyInjectionGenerator
         // Repository
         sb
             .AppendLineWithIndent(2,
-                $"serviceCollection = Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<{classSummaryModel.RepositoryInterfaceName}, {classSummaryModel.RepositoryName}>(serviceCollection);")
+                $"serviceCollection = Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<{classSummaryModel.RepositoryInterfaceName}, {classSummaryModel.RepositoryName}>(serviceCollection);");
+
+        if (classSummaryModel.UsesGenericStorage)
+        {
             // Generic DTO Storage for DTO
-            .AppendLineWithIndent(2,
-                $"serviceCollection = {classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Extensions.ServiceCollectionExtensions.AddGenericMysqlDtoHandler<{classSummaryModel.FullEntityName}, {classSummaryModel.Key.Type}>(serviceCollection);")
+            sb.AppendLineWithIndent(2,
+                $"serviceCollection = {classSummaryModel.BaseNamespace}.DataStores.Common.DapperMySql.Extensions.ServiceCollectionExtensions.AddGenericMysqlDtoHandler<{classSummaryModel.FullEntityName}, {classSummaryModel.Key.Type}>(serviceCollection);");
+        }
+
+        sb
             .AppendLineWithIndent(2, "return serviceCollection;")
             .CloseBracket()
             .CloseBracket(0);

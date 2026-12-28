@@ -213,6 +213,8 @@
     </Folder>
     <Folder Name="/test/data-stores/common/">
         <Project
+                Path="test\RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.UnitTests\RedShirt.Example.Api.DataStores.Analyzers.DapperMySql.Generation.UnitTests.csproj"/>
+        <Project
                 Path="test\RedShirt.Example.Api.DataStores.Common.DapperMySql.UnitTests\RedShirt.Example.Api.DataStores.Common.DapperMySql.UnitTests.csproj"/>
     </Folder>
     <Folder Name="/test/events/">

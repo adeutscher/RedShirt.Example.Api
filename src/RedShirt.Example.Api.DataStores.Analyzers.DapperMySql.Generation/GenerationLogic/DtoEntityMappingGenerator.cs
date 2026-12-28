@@ -9,9 +9,20 @@ public static class DtoEntityMappingGenerator
 {
     private static IEnumerable<PropertyModel> GetAllMappedProperties(ClassSummaryModel classSummaryModel)
     {
-        yield return classSummaryModel.Key;
-        yield return classSummaryModel.CreatedAt;
-        yield return classSummaryModel.UpdatedAt;
+        foreach (var key in classSummaryModel.Keys)
+        {
+            yield return key;
+        }
+
+        if (classSummaryModel.CreatedAt is { } createdAt)
+        {
+            yield return createdAt;
+        }
+
+        if (classSummaryModel.UpdatedAt is { } updatedAt)
+        {
+            yield return updatedAt;
+        }
 
         foreach (var property in classSummaryModel.Properties.Where(p => !p.IsInternallyManaged))
         {
