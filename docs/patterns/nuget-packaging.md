@@ -3,7 +3,7 @@
 This page describes notes on how projects within this template could be split into separate NuGet packages for
 standardization. This template is not made to publish NuGet packages beyond the Interop project (and even that is left
 as an exercise for the adopting developer) and has no plans to publish further package. Making a downstream fork of this
-repository that relies instead on in-house NuGet packages carved off of the template is an exercise for the adaptor.
+repository that instead relies on in-house NuGet packages carved off of the template is an exercise for the adaptor.
 
 ## Carving API Projects
 
