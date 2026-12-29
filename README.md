@@ -205,6 +205,14 @@ Tips for local development.
 
 See [Debugging source generation](docs/patterns/rosalyn-source-generation.md#debugging).
 
+## Shared Components and NuGet Packages
+
+This template does not publish NuGet packages beyond the Interop project. All of its other projects are consumed as
+project references within the solution. If you adapt this template several times over, then you might want to consider
+carving shared components off into your own NuGet packages.
+
+For a discussion of the trade-offs and likely candidates, refer to [`docs/nuget-packaging.md`](docs/nuget-packaging.md).
+
 # Testing
 
 For local testing, see the `test/local` folder. That guide covers bringing up MariaDB and applying schema updates via

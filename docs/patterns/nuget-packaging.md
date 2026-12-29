@@ -1,11 +1,23 @@
 # NuGet Packaging
 
+This page describes notes on how projects within this template could be split into separate NuGet packages for
+standardization. This template is not made to publish NuGet packages beyond the Interop project (and even that is left
+as an exercise for the adopting developer) and has no plans to publish further package. Making a downstream fork of this
+repository that relies instead on in-house NuGet packages carved off of the template is an exercise for the adaptor.
+
 ## Carving API Projects
 
-The main point of a NuGet package is to standardize and distribute a library. This API template already partitions code
-off into subprojects and shares some projects 1-to-1 with its Job Worker example sibling
-at [RedShirt.Example.JobWorker](https://github.com/adeutscher/RedShirt.Example.JobWorker) (different namespaces aside).
-If you are using these templates multiple times over as part of a larger effort it makes sense to consider centralizing
+The main point of a NuGet package is to standardize and distribute logic as a library.
+
+This Job Worker template already:
+
+* Partitions code off into subprojects
+* Shares some projects 1-to-1 with its Job Worker example sibling
+  at [RedShirt.Example.JobWorker](https://github.com/adeutscher/RedShirt.Example.JobWorker) (different namespaces aside)
+* Lays groundwork so that ideally a developer never has to touch certain projects after running the initialization
+  script
+
+If you are using these templates multiple times over as part of a larger effort it makes sense to consider standardizing
 that logic across instances.
 
 This template's main reasoning for not using separate NuGet packages is convenience, transparency, and development
